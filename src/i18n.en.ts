@@ -698,4 +698,6 @@ export const EN: Record<string, string> = {
   "지금 업데이트": "Update now",
   "외 {0}건": "+{0} more",
   "항공편을 다시 읽는 중": "Re-reading the flight",
+  "앱 새로 받기": "Reload app files",
+  "앱 파일을 새로 받아 다시 엽니다. 여행 내용은 그대로입니다.": "This downloads the app files again and reopens it. Your trips stay as they are.",
 }

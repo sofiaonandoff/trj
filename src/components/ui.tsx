@@ -44,7 +44,7 @@ export function UpdateBar() {
   return (
     <div className="update-bar" role="status">
       <span>{tr('새 버전이 나왔습니다')}</span>
-      <button className="btn btn-primary" onClick={applyUpdate}>{tr('지금 업데이트')}</button>
+      <button className="btn btn-primary" onClick={() => void applyUpdate()}>{tr('지금 업데이트')}</button>
     </div>
   )
 }

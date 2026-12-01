@@ -10,6 +10,8 @@ import './styles.css'
 document.documentElement.lang = lang
 // 홈 화면 앱도 새 배포를 받게 (새 버전 확인·적용)
 startUpdates()
+// '앱 새로 받기'가 붙인 ?v= 꼬리는 주소에서 지운다
+if (/[?&]v=\d+/.test(location.search)) history.replaceState(null, '', location.pathname + location.hash)
 // 예전 화면이 지워진 지난 버전 파일을 부르다 실패하면 새 버전으로 다시 연다
 window.addEventListener('vite:preloadError', () => location.reload())
 

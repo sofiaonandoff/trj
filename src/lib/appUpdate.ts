@@ -13,9 +13,31 @@ let whenHidden = false
 const subs = new Set<() => void>()
 const set = (v: boolean) => { ready = v; subs.forEach((l) => l()) }
 export const useUpdateReady = () => useSyncExternalStore((l) => { subs.add(l); return () => subs.delete(l) }, () => ready)
-export const applyUpdate = () => location.reload()
+/**
+ * 앱 파일을 새로 받는다: 오프라인 캐시와 서비스 워커를 지우고 다시 연다.
+ * 여행 데이터(localStorage)와 Drive는 건드리지 않는다. 예전 버전에 갇힌 사파리에서 쓴다.
+ */
+export async function reinstall() {
+  try {
+    const regs = (await navigator.serviceWorker?.getRegistrations?.()) ?? []
+    await Promise.all(regs.map((r) => r.unregister()))
+    if ('caches' in window) await Promise.all((await caches.keys()).map((k) => caches.delete(k)))
+  } catch { /* 지우지 못해도 다시 연다 */ }
+  location.replace(`${location.pathname}?v=${Date.now()}${location.hash}`)
+}
+/** 서버의 배포 버전과 다르면 (예전 버전을 쓰는 중) 서비스 워커를 거치지 않고 새로 받는다 */
+let stale = false
+export const applyUpdate = () => (stale ? reinstall() : location.reload())
+async function checkVersion() {
+  if (import.meta.env.DEV || navigator.onLine === false) return
+  try {
+    const v = ((await (await fetch(`/version.json?t=${Date.now()}`, { cache: 'no-store' })).json()) as { version?: string }).version
+    if (v && v !== __APP_VERSION__ && !ready) { stale = true; if (document.visibilityState === 'hidden') whenHidden = true; else set(true) }
+  } catch { /* 오프라인 등 */ }
+}
 
 export function startUpdates() {
+  setTimeout(() => void checkVersion(), 4000)
   if (!('serviceWorker' in navigator) || import.meta.env.DEV) return
   registerSW({
     immediate: true,
@@ -26,12 +48,12 @@ export function startUpdates() {
     },
     onRegisteredSW(_url, reg) {
       if (!reg) return
-      const check = () => { if (navigator.onLine !== false) reg.update().catch(() => undefined) }
+      const check = () => { if (navigator.onLine !== false) reg.update().catch(() => undefined); void checkVersion() }
       setInterval(check, 15 * 60_000)
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'hidden') { if (ready) whenHidden = true; return }
         // 뒤에 있는 동안 새 버전이 준비됐으면 돌아오는 순간 바꾼다
-        if (whenHidden) { applyUpdate(); return }
+        if (whenHidden) { void applyUpdate(); return }
         check()
       })
     },

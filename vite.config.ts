@@ -16,6 +16,11 @@ import { handleRoute } from './server/route'
  * 배포에서는 functions/api/plan.ts(Cloudflare Pages Function)가 같은 일을 한다.
  * 키는 .env.local의 GEMINI_API_KEY에서 읽고, 브라우저용 번들에는 들어가지 않는다.
  */
+/** 배포 버전 파일 (/version.json): 앱이 자기 버전과 비교해 예전 버전에 머물러 있는지 안다 (오프라인 캐시에는 넣지 않는다) */
+function versionFile(): Plugin {
+  return { name: 'trj-version', apply: 'build', generateBundle() { this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ version }) }) } }
+}
+
 function localApi(env: PlanEnv): Plugin {
   type Req = { method?: string; on: (ev: string, cb: (chunk?: unknown) => void) => void }
   type Res = { statusCode: number; setHeader: (k: string, v: string) => void; end: (body: string) => void }
@@ -101,6 +106,7 @@ export default defineConfig(({ mode }) => {
     plugins: [
       react(),
       localApi(env),
+      versionFile(),
       VitePWA({
         registerType: 'autoUpdate',
         // 등록은 src/lib/appUpdate.ts가 한다 (주기적으로 새 버전 확인, 돌아올 때 적용)

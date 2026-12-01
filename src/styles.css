@@ -601,3 +601,6 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
 }
 .update-bar .btn { height: 36px; padding: 0 14px; font-size: 13.5px; background: var(--linen); color: var(--forest); }
 @media (prefers-color-scheme: dark) { .update-bar { background: var(--sand); color: var(--forest); } .update-bar .btn { background: var(--forest); color: var(--linen); } }
+
+/* 글자 모양 버튼 (홈 아래 '앱 새로 받기') */
+.link-btn { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }

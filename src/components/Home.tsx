@@ -1,4 +1,5 @@
 import { tr } from '../i18n'
+import { reinstall } from '../lib/appUpdate'
 import { tx, useTranslations } from '../lib/translate'
 import { FolderDown, MoreHorizontal, Plus } from 'lucide-react'
 import { useState } from 'react'
@@ -79,7 +80,11 @@ export default function Home() {
         {past.length > 0 && <h2 className="sec-title">{tr('지난 여행')}</h2>}
         {past.map((t) => <Row key={t.id} t={t} onManage={() => setManaging(t)} />)}
         <a className="foot-link" href="/privacy.html">{tr('개인정보처리방침')}</a>
-        <p className="foot-link" style={{ opacity: 0.6 }}>{tr('버전 {0}', __APP_VERSION__)}</p>
+        <p className="foot-link" style={{ opacity: 0.6 }}>
+          {tr('버전 {0}', __APP_VERSION__)}
+          {' · '}
+          <button className="link-btn" onClick={() => { if (confirm(tr('앱 파일을 새로 받아 다시 엽니다. 여행 내용은 그대로입니다.'))) void reinstall() }}>{tr('앱 새로 받기')}</button>
+        </p>
       </main>
 
       <button className="btn btn-primary fab" onClick={() => go('/new')}><Plus size={20} />{tr('새 여행 만들기')}</button>
