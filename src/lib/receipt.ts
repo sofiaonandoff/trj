@@ -396,7 +396,7 @@ function parsePlain(s: string): number | undefined {
 }
 
 const TOTAL = /주문\s*금액|최종\s*결제|실\s*결제|간편\s*결제|[\d,]\s*원?\s*예약(?:하기)?\s*$|reserve\s*$|book\s*now|^[^\p{L}\d]*금\s*액|grand\s*total|t[o0]ta[l1i]|^\s*총\b|결제\s*완료|payment\s*complete|\bpaid\b|카드\s*결제|신용\s*카드|paid\s*by|card\s*payment|amount\s*(due|paid)?|balance|합\s*계|총\s*(액|금액|결제)|결제\s*금액|받을\s*금액|청구\s*금액|合\s*計|お会計|ご請求|総額|รวม(ทั้งสิ้น|เงิน)?|ยอดรวม|ยอดสุทธิ|tổng|montant|summe|totale/iu
-const NOT_TOTAL = /(?<!총\s*)상품\s*금액|(?<![가-힣])(?:판매|정)\s*가(?![가-힣])|배송비|original\s*price|sub\s*total|소계|vat|tax|세액|부가세|change|거스름|잔돈|お釣|ทอน|discount|할인|cash\s*tendered|받은\s*금액/i
+const NOT_TOTAL = /previous\s+(?:credit\s+card\s+)?payments?|already\s+paid|deposit\s+paid|refund|환불|(?<!총\s*)상품\s*금액|(?<![가-힣])(?:판매|정)\s*가(?![가-힣])|배송비|original\s*price|sub\s*total|소계|vat|tax|세액|부가세|change|거스름|잔돈|お釣|ทอน|discount|할인|cash\s*tendered|받은\s*금액/i
 
 /** 합계 줄의 금액을 찾는다. 없으면 통화 기호가 붙은 가장 큰 금액 */
 export function findTotal(lines: string[]): number | undefined {
@@ -413,6 +413,8 @@ const KINDS: { re: RegExp; cat: Category; exp: ExpenseCategory; costOnly?: boole
   { re: /cafe|café|coffee|starbucks|카페|커피|喫茶|カフェ|กาแฟ|bakery|베이커리/i, cat: 'cafe', exp: 'food' },
   { re: /restaurant|bistro|kitchen|ramen|sushi|bbq|bar\b|pub|식당|레스토랑|음식|라멘|스시|食堂|レストラン|ร้านอาหาร|food|noodle|menu|국수|교자|김밥|찌개|국밥|치킨|고기|ラーメン|うどん|そば|寿司|居酒屋|ก๋วยเตี๋ยว|phở/i, cat: 'food', exp: 'food' },
   { re: /admission|entrance|museum|ticket|tour|입장|관람|박물관|미술관|투어|入場|チケット|ค่าเข้า/i, cat: 'culture', exp: 'play' },
+  // 자연 명소 예약 (반딧불 동굴, 국립공원, 전망대): 놀거리 지출, 일정은 자연
+  { re: /glow\s*worm|caves?\b|동굴|national\s*park|국립\s*공원|gondola|곤돌라|luge|zipline|bungy|bungee|번지|jet\s*boat|observation\s*deck|전망대/i, cat: 'nature', exp: 'play' },
   { re: /mart|7-?eleven|family\s?mart|lawson|store|shop|mall|market|duty\s?free|편의점|마트|면세|쇼핑|ドン・キホーテ|コンビニ|ร้านค้า/i, cat: 'shop', exp: 'shop' },
 ]
 
@@ -452,15 +454,17 @@ export function withCount(name: string, text: string): string {
 }
 
 /** 주문 내역의 상품 목록 머리글 */
-const ORDER_HEAD = /^\W*(?:주문\s*상품|구매\s*상품|주문\s*내역|ordered?\s*items?|order\s*details?)(?=\s|\d|$)/i
+const ORDER_HEAD = /^\W*(?:주문\s*상품|구매\s*상품|주문\s*내역|ordered?\s*items?|order\s*details?|your\s+booking|your\s+tickets?|booking\s+summary)(?=\s|\d|$)/i
 /** 상품 옵션 줄: '옵션', '데이터 플랜: C. …', '색상: 검정 / 사이즈: M', '1개 (+18,020원)' */
 const OPTION_LINE = /^\W*(?:\S{1,4}\s+)?(?:옵션|option)(?=\s|$)|(?:플랜|용량|사용\s*기간|색상|사이즈|수량|구성|선택|타입|type|size|colou?r|qty|quantity|plan)\s*[:：]|^\W*\d+\s*개\s*\(|\(\s*[+＋]\s*[\d,]+\s*원\s*\)/i
 
+/** 인사·안내 문장 ('Thank you, Hyesoo', 'An email has been sent', '감사합니다')는 이름이 아니다 */
+const GREETING = /^\W*(thank\s*you|thanks|an?\s+email\s+has|we('|’)ve\s+sent|감사합니다|고맙습니다|예약해\s*주셔서|이메일(?:을|로)?\s*보냈)/i
 export function findName(lines: OcrLine[]): string | undefined {
   const good = lines
     .map((l) => ({ ...l, text: l.text.replace(/[|_~=*#<>]+/g, ' ').replace(/\s+/g, ' ').trim() }))
       .filter((l) => /[\p{L}\p{N}]/u.test(l.text))
-    .filter((l) => !HEADER.test(l.text) && !findCode(l.text) && !ADDRESS.test(l.text) && !/^(체크|check|seat|좌석|객실|room|guest|승객|passenger|pickup|drop)/i.test(l.text))
+    .filter((l) => !HEADER.test(l.text) && !findCode(l.text) && !ADDRESS.test(l.text) && !/^(체크|check|seat|좌석|객실|room|guest|승객|passenger|pickup|drop)/i.test(l.text) && !GREETING.test(l.text))
     .filter((l) => l.text.length >= 2 && l.text.length <= 48 && /\p{L}{2,}/u.test(l.text) && !JUNK.test(l.text) && (l.text.match(/\d/g)?.length ?? 0) <= l.text.length / 3)
   if (!good.length) return undefined
   // 주문 내역: '주문상품 2건' 머리글 바로 아래의 상품 줄 (옵션·수량 줄은 이름이 아니다)
