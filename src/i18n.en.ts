@@ -700,4 +700,8 @@ export const EN: Record<string, string> = {
   "항공편을 다시 읽는 중": "Re-reading the flight",
   "앱 새로 받기": "Reload app files",
   "앱 파일을 새로 받아 다시 엽니다. 여행 내용은 그대로입니다.": "This downloads the app files again and reopens it. Your trips stay as they are.",
+  "새 버전을 받는 중…": "Downloading the new version…",
+  "인터넷이 느려 받지 못했습니다": "Couldn't download (slow connection)",
+  "다시 시도": "Try again",
+  "인터넷이 느려 받지 못했습니다. 지금 버전을 그대로 씁니다": "Couldn't download on this connection. Keeping the current version.",
 }

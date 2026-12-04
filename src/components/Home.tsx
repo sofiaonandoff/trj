@@ -9,7 +9,7 @@ import type { Trip } from '../types'
 import { DriveChip, ImportSheet } from './DriveUI'
 import TripSettings from './TripSettings'
 import { legOf } from '../lib/legs'
-import { Avatars, LangButton, Logo, RouteArt, go } from './ui'
+import { Avatars, LangButton, Logo, RouteArt, go, toast } from './ui'
 
 function when(t: Trip) {
   const now = today()
@@ -83,7 +83,7 @@ export default function Home() {
         <p className="foot-link" style={{ opacity: 0.6 }}>
           {tr('버전 {0}', __APP_VERSION__)}
           {' · '}
-          <button className="link-btn" onClick={() => { if (confirm(tr('앱 파일을 새로 받아 다시 엽니다. 여행 내용은 그대로입니다.'))) void reinstall() }}>{tr('앱 새로 받기')}</button>
+          <button className="link-btn" onClick={async () => { if (!confirm(tr('앱 파일을 새로 받아 다시 엽니다. 여행 내용은 그대로입니다.'))) return; toast(tr('새 버전을 받는 중…')); if (!(await reinstall())) toast(tr('인터넷이 느려 받지 못했습니다. 지금 버전을 그대로 씁니다')) }}>{tr('앱 새로 받기')}</button>
         </p>
       </main>
 
