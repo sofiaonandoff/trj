@@ -712,4 +712,12 @@ export const EN: Record<string, string> = {
   "영수증 추가": "Add receipt",
   "영수증 사진 (필요할 때만)": "Receipt photos (optional)",
   "영수증 {0}장": "{0} receipt photos",
+  "이메일을 바꿨습니다": "Email updated",
+  "이메일을 지웠습니다": "Email removed",
+  "이메일을 바꾸고 새 이메일로 편집 권한을 줬습니다. 초대장을 보내세요": "Email updated and edit access given to the new address. Send the invitation.",
+  "이메일을 지우고 편집 권한을 거뒀습니다": "Email removed and edit access revoked",
+  "저장하면 새 이메일로 편집 권한을 주고, 예전 이메일의 권한은 거둡니다": "Saving gives edit access to the new email and removes it from the old one",
+  "저장하면 이 사람의 편집 권한을 거둡니다": "Saving removes this person's edit access",
+  "{0} 이름·이메일 고치기": "Edit {0}'s name and email",
+  "이메일": "Email",
 }

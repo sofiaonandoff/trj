@@ -29,7 +29,8 @@ export default function Companions({ trip, open, onClose, invites }: { trip: Tri
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [busy, setBusy] = useState(false)
-  const [renaming, setRenaming] = useState<{ id: string; name: string }>()
+  /** 고치는 중인 동행: 이름과 이메일 */
+  const [renaming, setRenaming] = useState<{ id: string; name: string; email: string }>()
   const [inviting, setInviting] = useState<{ id: string; email: string }>()
   /** 편집 권한을 줬고, 아직 초대장을 보내야 하는 사람들 */
   const [sent, setSent] = useState<Invitee[]>([])
@@ -92,12 +93,29 @@ export default function Companions({ trip, open, onClose, invites }: { trip: Tri
     t.members.push({ id: uid(), name: e.name ?? e.email?.split('@')[0] ?? tr('동행'), color: MEMBER_COLORS[t.members.length % MEMBER_COLORS.length], email: e.email })
   })
 
-  const saveName = () => {
+  /**
+   * 이름·이메일 고치기. 함께 편집 중인 여행에서 주인이 이메일을 바꾸면
+   * 예전 이메일의 편집 권한은 거두고 새 이메일로 초대한다 (잘못 적은 이메일을 바로잡을 때)
+   */
+  const saveEdit = (p: Person) => run(async () => {
     if (!renaming) return
-    const v = renaming.name.trim()
-    if (v && !trip.members.some((m) => m.name === v && m.id !== renaming.id)) mutate(trip.id, (t) => { const m = t.members.find((x) => x.id === renaming.id); if (m) m.name = v })
+    const m = trip.members.find((x) => x.id === renaming.id)
+    if (!m) { setRenaming(undefined); return }
+    const n = renaming.name.trim() || m.name
+    const e = renaming.email.trim()
+    if (e && !/^\S+@\S+\.\S+$/.test(e)) { toast(tr('이메일 주소를 확인하세요')); return }
+    if (trip.members.some((x) => x.id !== m.id && x.name === n)) { toast(tr('같은 이름이 이미 있습니다')); return }
+    if (e && trip.members.some((x) => x.id !== m.id && same(x.email, e))) { toast(tr('이미 들어 있는 이메일입니다')); return }
+    const changed = !same(m.email, e) && Boolean(m.email || e)
+    mutate(trip.id, (t) => { const x = t.members.find((y) => y.id === m.id); if (x) { x.name = n; x.email = e || undefined } })
     setRenaming(undefined)
-  }
+    if (!changed) return
+    // 주인이 아니거나 함께 편집 전이면 목록의 이메일만 바꾼다 (초대는 '초대' 버튼으로)
+    if (p.me || !owner || !fileId || !role || !driveConfigured) { toast(e ? tr('이메일을 바꿨습니다') : tr('이메일을 지웠습니다')); return }
+    if (p.editor && p.editor.role !== 'owner') { await ensureToken(); await removeEditor(fileId, p.editor.id) }
+    if (e) { await sendInvite(e, n); toast(tr('이메일을 바꾸고 새 이메일로 편집 권한을 줬습니다. 초대장을 보내세요')) }
+    else { await refresh(); toast(p.editor ? tr('이메일을 지우고 편집 권한을 거뒀습니다') : tr('이메일을 지웠습니다')) }
+  })
   const saveInvite = () => run(async () => {
     if (!inviting) return
     const e = inviting.email.trim()
@@ -130,14 +148,19 @@ export default function Companions({ trip, open, onClose, invites }: { trip: Tri
                 {m ? <Avatar m={m} /> : <span className="avatar ghost"><Users size={14} /></span>}
                 <span className="grow">
                   {renaming && m && renaming.id === m.id ? (
-                    <span className="input-btn">
-                      <input className="input" autoFocus value={renaming.name} onChange={(e) => setRenaming({ id: m.id, name: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && saveName()} />
-                      <button className="icon-btn" onClick={saveName} aria-label={tr('이름 저장')}><Check size={18} /></button>
+                    <span className="person-edit">
+                      <input className="input" autoFocus aria-label={tr('이름')} value={renaming.name} onChange={(e) => setRenaming({ ...renaming, name: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && saveEdit(p)} />
+                      <input className="input" type="email" inputMode="email" aria-label={tr('이메일')} placeholder={tr('Google 이메일 (선택)')} value={renaming.email} onChange={(e) => setRenaming({ ...renaming, email: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && saveEdit(p)} />
+                      {!p.me && owner && role && (m.email ?? '').trim().toLowerCase() !== renaming.email.trim().toLowerCase() && <small className="hint">{renaming.email.trim() ? tr('저장하면 새 이메일로 편집 권한을 주고, 예전 이메일의 권한은 거둡니다') : tr('저장하면 이 사람의 편집 권한을 거둡니다')}</small>}
+                      <span className="row">
+                        <button className="btn btn-ghost" onClick={() => setRenaming(undefined)}>{tr('취소')}</button>
+                        <button className="btn btn-primary" disabled={busy} onClick={() => saveEdit(p)}><Check size={16} />{tr('저장')}</button>
+                      </span>
                     </span>
                   ) : (
-                    <b>{label}{m && <button className="name-edit" onClick={() => setRenaming({ id: m.id, name: m.name })} aria-label={tr('{0} 이름 바꾸기', m.name)}><Pencil size={13} /></button>}</b>
+                    <b>{label}{m && <button className="name-edit" onClick={() => { setInviting(undefined); setRenaming({ id: m.id, name: m.name, email: m.email ?? '' }) }} aria-label={tr('{0} 이름·이메일 고치기', m.name)}><Pencil size={13} /></button>}</b>
                   )}
-                  <small>{[m?.email ?? p.editor?.email, statusOf(p)].filter(Boolean).join(' · ')}</small>
+                  {!(renaming && m && renaming.id === m.id) && <small>{[m?.email ?? p.editor?.email, statusOf(p)].filter(Boolean).join(' · ')}</small>}
                   {inviting && m && inviting.id === m.id && (
                     <span className="input-btn" style={{ marginTop: 6 }}>
                       <input className="input" type="email" inputMode="email" autoFocus placeholder={tr('{0} 님의 Google 계정 이메일', m.name)} value={inviting.email}
