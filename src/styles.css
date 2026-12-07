@@ -623,3 +623,8 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
 .person-edit { display: flex; flex-direction: column; gap: 8px; }
 .person-edit .row { gap: 8px; }
 .person-edit .row .btn { flex: 1; height: 40px; }
+
+/* 초대받은 여행을 지금 계정으로 열 수 없을 때 */
+.access-bar { margin: 8px 16px 0; padding: 12px 14px; border-radius: 14px; background: rgba(194, 65, 12, 0.08); border: 1px solid rgba(194, 65, 12, 0.28); display: flex; flex-direction: column; gap: 10px; }
+.access-bar p { margin: 0; font-size: 13.5px; line-height: 1.45; }
+.access-bar .btn { height: 40px; }

@@ -7,7 +7,7 @@ import { onAnnounced, takeAnnounced, type Invitee } from '../lib/invite'
 import { shareLink } from '../lib/share'
 import WidgetSheet from './WidgetSheet'
 import { NoViewServer, createViewLink, onViewLinks, removeViewLink, savedViewLink, shortViewLink } from '../lib/viewLink'
-import { driveConfigured, startViewLink, stopViewLink, viewLink } from '../lib/drive'
+import { driveConfigured, reopenWithAccount, startViewLink, stopViewLink, viewLink } from '../lib/drive'
 import { diffDays, download, fmtRange, haptic, today } from '../lib/util'
 import { useStore } from '../store'
 import type { Trip } from '../types'
@@ -40,6 +40,7 @@ export default function TripPage({ id }: { id: string }) {
   // 여행을 열면 그 여행의 글을 한꺼번에 옮겨 둔다
   useEffect(() => { prefetchTrip(useStore.getState().trips.find((t) => t.id === id)) }, [id])
   const [invites, setInvites] = useState<Invitee[]>()
+  const [reopening, setReopening] = useState(false)
   // 새 여행을 만들며 편집 권한을 준 동행이 있으면, 동행 관리를 열어 초대장을 보내게 한다
   useEffect(() => {
     const show = (p: Invitee[]) => { setInvites(p); setPeople(true) }
@@ -75,6 +76,18 @@ export default function TripPage({ id }: { id: string }) {
           <span className="head-actions"><DriveChip compact /><button className="avatars-btn" onClick={() => setPeople(true)} aria-label={tr('동행 관리')}><Avatars members={trip.members} /><UserPlus size={15} /></button></span>
         </div>
       </header>
+
+      {/* 초대받은 여행인데 지금 계정으로 열 수 없다 (동행 이메일이 바뀐 경우 등): 초대받은 계정으로 다시 열기 */}
+      {trip.drive?.role === 'editor' && trip.drive.noAccess && (
+        <div className="access-bar" role="alert">
+          <p>{tr('지금 Google 계정으로는 이 여행의 최신 내용을 받을 수 없습니다. 초대받은 이메일 계정으로 다시 여세요.')}</p>
+          <button className="btn btn-primary" disabled={reopening} onClick={async () => {
+            setReopening(true)
+            try { if (await reopenWithAccount(trip.id)) toast(tr('초대받은 계정으로 다시 열고 최신 내용을 받았습니다')); else toast(tr('여행 파일을 고르지 않았습니다. 초대받은 계정인지 확인하세요')) }
+            catch (e) { toast((e as Error).message) } finally { setReopening(false) }
+          }}>{reopening ? tr('여는 중') : tr('초대받은 계정으로 다시 열기')}</button>
+        </div>
+      )}
 
       <main className="trip-main">
         {tab === 'plan' && <PlanTab trip={trip} />}

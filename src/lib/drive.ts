@@ -127,6 +127,7 @@ export async function connectDrive() {
   await ensureFolder()
   setStatus({ kind: 'idle', lastSync: getMeta().lastSync })
   await syncNow({ pull: true })
+  await reattachShared()
 }
 
 export function disconnectDrive() {
@@ -188,7 +189,7 @@ async function download(fileId: string): Promise<Trip> {
   return parseTrip(await r.text())
 }
 
-const lostAccess = (t: Trip) => store().patchDrive(t.id, { error: tr('이 여행을 고칠 권한이 없어졌습니다. 주인에게 다시 초대를 요청하세요') })
+const lostAccess = (t: Trip) => store().patchDrive(t.id, { error: tr('지금 Google 계정으로는 이 여행을 열 수 없습니다. 초대받은 계정으로 다시 열거나, 주인에게 다시 초대를 요청하세요'), noAccess: true })
 
 /** 이 기기의 여행을 Drive에 올린다. 파일이 없으면 TRJ 폴더에 새로 만든다 */
 async function push(tripId: string, fileId?: string) {
@@ -365,6 +366,45 @@ export async function reconnectDrive() {
   await requestToken()
   setStatus({ kind: 'idle', lastSync: getMeta().lastSync })
   await syncNow({ pull: true })
+  await reattachShared()
+}
+
+/**
+ * 초대받은 여행을 지금 로그인한 계정으로 다시 잇는다.
+ * 동행의 이메일이 바뀌면 예전 계정은 권한을 잃고, 새 계정은 그 파일을 한 번 골라야(파일 선택 창) 앱이 열 수 있다.
+ * 로그인하거나 계정을 바꾼 직후에 부른다: 지금 계정으로 열 수 없는 초대받은 여행마다 파일 선택 창을 띄우고,
+ * 고르면 Drive의 최신 내용을 받아 합친다. 고르지 않으면(다른 계정의 여행 등) 그대로 둔다.
+ */
+const NO_ASK = 'trj-reattach-skip'
+const noAsk = (): string[] => { try { return JSON.parse(localStorage.getItem(NO_ASK) ?? '[]') as string[] } catch { return [] } }
+const setNoAsk = (v: string[]) => { try { localStorage.setItem(NO_ASK, JSON.stringify(v.slice(-100))) } catch { /* 저장 공간 없음 */ } }
+export async function reattachShared(only?: string): Promise<number> {
+  let n = 0
+  for (const t of store().trips.filter((x) => x.drive?.role === 'editor' && x.drive.fileId && (!only || x.id === only))) {
+    const fileId = t.drive!.fileId!
+    const meta = await remoteMeta(fileId).catch(() => null)
+    if (meta && !meta.trashed) {
+      // 열 수 있는데 예전 '권한 없음' 표시가 남아 있으면 지우고 최신 내용을 받는다
+      if (t.drive?.noAccess || t.drive?.error) { await openSharedTrip(fileId).catch(() => null); n++ }
+      continue
+    }
+    if (!sharingConfigured) continue
+    // 이 계정으로 이 여행 파일 고르기를 한 번 닫았으면 다시 묻지 않는다 (다른 계정의 여행일 수 있다)
+    const who = (await whoAmI().catch(() => null)) ?? ''
+    const skip = `${t.id}|${who}`
+    if (!only && noAsk().includes(skip)) { lostAccess(t); continue }
+    if (await pickSharedFile(fileId)) { if (await openSharedTrip(fileId).catch(() => null)) n++ }
+    else { lostAccess(t); if (!only) setNoAsk([...noAsk(), skip]) }
+  }
+  return n
+}
+
+/** 이 여행을 다른(초대받은) Google 계정으로 다시 연다: 계정 고르기 → 파일 고르기 → 최신 내용 받기 */
+export async function reopenWithAccount(tripId: string): Promise<boolean> {
+  const t = store().trips.find((x) => x.id === tripId)
+  if (!t?.drive?.fileId) return false
+  const id = await openSharedTrip(t.drive.fileId, true)
+  return Boolean(id)
 }
 
 /* ── Drive에서 되살리기 ── */
@@ -576,7 +616,7 @@ export async function openSharedTrip(fileId: string, switchAccount = false): Pro
   const remote = await download(fileId)
   const mine = store().trips.find((x) => x.id === remote.id)?.drive?.role === 'owner'
   const { merged } = mergeIntoLocal(remote, {
-    fileId, version: meta.version, role: mine ? 'owner' : 'editor', error: undefined,
+    fileId, version: meta.version, role: mine ? 'owner' : 'editor', error: undefined, noAccess: undefined,
     modifiedBy: meta.lastModifyingUser?.me ? undefined : meta.lastModifyingUser?.displayName, modifiedAt: meta.modifiedTime,
   })
   setStatus({ kind: 'idle', lastSync: getMeta().lastSync })

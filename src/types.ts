@@ -190,6 +190,8 @@ export interface Trip {
 }
 
 export interface DriveLink {
+  /** 초대받은 여행인데 지금 Google 계정으로 열 수 없다 (이메일이 바뀌었거나 다른 계정으로 로그인) */
+  noAccess?: boolean
   fileId?: string
   version?: string
   /** 이 시각의 내용까지 Drive에 올라가 있다 */

@@ -720,4 +720,9 @@ export const EN: Record<string, string> = {
   "저장하면 이 사람의 편집 권한을 거둡니다": "Saving removes this person's edit access",
   "{0} 이름·이메일 고치기": "Edit {0}'s name and email",
   "이메일": "Email",
+  "지금 Google 계정으로는 이 여행을 열 수 없습니다. 초대받은 계정으로 다시 열거나, 주인에게 다시 초대를 요청하세요": "This Google account can't open this trip. Reopen it with the invited account, or ask the owner to invite you again.",
+  "지금 Google 계정으로는 이 여행의 최신 내용을 받을 수 없습니다. 초대받은 이메일 계정으로 다시 여세요.": "This Google account can't get the latest version of this trip. Reopen it with the account your invitation was sent to.",
+  "초대받은 계정으로 다시 열고 최신 내용을 받았습니다": "Reopened with the invited account and got the latest version",
+  "여행 파일을 고르지 않았습니다. 초대받은 계정인지 확인하세요": "No trip file was selected. Check that this is the invited account.",
+  "초대받은 계정으로 다시 열기": "Reopen with invited account",
 }
