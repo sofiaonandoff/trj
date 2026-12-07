@@ -1,4 +1,5 @@
 import { tr } from './i18n'
+import { today } from './lib/util'
 import ViewPage from './components/ViewPage'
 import { initViewSync } from './lib/viewLink'
 import { initTripTranslations } from './lib/translate'
@@ -17,6 +18,16 @@ export default function App() {
   const add = useStore((s) => s.add)
 
   useEffect(() => { initDrive(); initViewSync(); initTripTranslations() }, [])
+
+  // 앱을 열면 여행 중인 여행의 오늘 일정으로 바로 들어간다 (홈 화면으로 열었을 때, 이번 실행에서 한 번만).
+  // 여행 중인 여행이 여럿이면 가장 최근에 고친 것. 여행 중이 아니면 내 여행 목록 그대로
+  useEffect(() => {
+    try { if (sessionStorage.getItem('trj-launched')) return; sessionStorage.setItem('trj-launched', '1') } catch { /* 저장 공간 없음 */ }
+    if (route !== '/') return
+    const now = today()
+    const on = useStore.getState().trips.filter((t) => t.start <= now && now <= t.end).sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))[0]
+    if (on) go(`/trip/${on.id}`, true)
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   // 복사본 링크(#/import/…)로 들어오면 여행을 이 기기에 담고 바로 연다
   useEffect(() => {

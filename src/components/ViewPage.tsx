@@ -14,7 +14,7 @@ import { fetchShortView } from '../lib/viewLink'
 import { prefetchTrip, useTripTranslations } from '../lib/translate'
 import BudgetTab from './BudgetTab'
 import PrepTab from './PrepTab'
-import { arc, fmtDur, fmtRange, md, uid, weekday } from '../lib/util'
+import { arc, fmtDur, fmtRange, md, today, uid, weekday } from '../lib/util'
 import { useStore } from '../store'
 import type { Trip } from '../types'
 import type { MapPoint } from './MapView'
@@ -64,7 +64,8 @@ export default function ViewPage({ source }: { source: string }) {
   // 여행 중이면 오늘 날짜를 먼저 보여 준다
   useEffect(() => {
     if (!trip) return
-    const i = trip.days.findIndex((d) => d.date === new Date().toISOString().slice(0, 10))
+    // 기기 시간대의 오늘 (UTC로 보면 뉴질랜드 오전에는 아직 어제다)
+    const i = trip.days.findIndex((d) => d.date === today())
     if (i > 0) setIdx(i)
   }, [trip?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 

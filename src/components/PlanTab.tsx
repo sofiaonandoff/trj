@@ -12,7 +12,7 @@ import { legOf } from '../lib/legs'
 import { flightMinutes, isComplete, parseFlightText } from '../lib/flight'
 import { localizeResults, searchPlaces, type GeoResult } from '../lib/geocode'
 import { poiToPlace, retime, shortest, suggestions } from '../lib/planner'
-import { arc, dateRange, distLabel, fmtDur, fromMin, haptic, km, md, toMin, uid, weekday, won, wonShort } from '../lib/util'
+import { arc, dateRange, distLabel, fmtDur, fromMin, haptic, km, md, toMin, today, uid, weekday, won, wonShort } from '../lib/util'
 import { putFlight, removePlace, syncPlaceCost, useStore } from '../store'
 import CurrencySelect from './CurrencySelect'
 import { baseOf, krwToBase, money, moneyShort, toWon, unit } from '../data/currencies'
@@ -32,7 +32,8 @@ const day0date = (t: Trip, i: number) => t.days[Math.min(i, t.days.length - 1)]?
 export default function PlanTab({ trip }: { trip: Trip }) {
   useTranslations()
   const mutate = useStore((s) => s.mutate)
-  const [idx, setIdx] = useState(0)
+  // 여행 중이면 오늘 날짜부터 보여 준다
+  const [idx, setIdx] = useState(() => Math.max(0, trip.days.findIndex((d) => d.date === today())))
   /** 장소 추가 시트: 닫힘(false) 또는 처음 보여 줄 탭 */
   const [adding, setAdding] = useState<false | AddMode>(false)
   const leg = legOf(trip, day0date(trip, idx))
