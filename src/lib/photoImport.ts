@@ -398,6 +398,19 @@ export function applyExpenseOnly(t: Trip, d: Draft, group?: string): Applied & {
 }
 
 /** 넣은 것을 되돌린다 */
+/** 사진에서 만든 지출의 id (숙박비는 숙소에, 예약 비용은 장소에 묶여 있다) */
+export function expenseOfApplied(t: Trip, a: Applied): string | undefined {
+  if (a.duplicate) return undefined
+  return a.expenseId
+    ?? (a.stayAdded && a.stayId ? (t.stays ?? []).find((s) => s.id === a.stayId)?.expenseId : undefined)
+    ?? (a.placeAdded && a.placeId ? t.days.flatMap((d) => d.items).find((p) => p.id === a.placeId)?.expenseId : undefined)
+}
+/** 넣은 사진을 그 지출의 영수증으로 붙인다 */
+export function attachReceipt(t: Trip, expenseId: string, key: string) {
+  const e = t.expenses.find((x) => x.id === expenseId)
+  if (e && !(e.receipts ?? []).includes(key)) e.receipts = [...(e.receipts ?? []), key]
+}
+
 export function undoApplied(t: Trip, a: Applied) {
   if (a.stayId && a.stayAdded) removeStay(t, a.stayId)
   if (a.placeId && a.placeAdded) for (const d of t.days) d.items = d.items.filter((p) => p.id !== a.placeId)

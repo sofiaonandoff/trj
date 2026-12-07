@@ -704,4 +704,12 @@ export const EN: Record<string, string> = {
   "인터넷이 느려 받지 못했습니다": "Couldn't download (slow connection)",
   "다시 시도": "Try again",
   "인터넷이 느려 받지 못했습니다. 지금 버전을 그대로 씁니다": "Couldn't download on this connection. Keeping the current version.",
+  "영수증 크게 보기": "View receipt",
+  "영수증 사진 빼기": "Remove receipt photo",
+  "영수증": "Receipt",
+  "불러오는 중…": "Loading…",
+  "저장 중…": "Saving…",
+  "영수증 추가": "Add receipt",
+  "영수증 사진 (필요할 때만)": "Receipt photos (optional)",
+  "영수증 {0}장": "{0} receipt photos",
 }

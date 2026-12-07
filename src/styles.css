@@ -605,3 +605,16 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
 /* 글자 모양 버튼 (홈 아래 '앱 새로 받기') */
 .link-btn { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .update-bar .btn:disabled { opacity: 0.6; }
+
+/* 지출 영수증 사진 */
+.receipts { grid-template-columns: repeat(4, 1fr); margin-top: 6px; }
+.receipt-thumb .receipt-open { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; background: none; border-radius: 0; display: block; }
+.receipt-thumb .receipt-open img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.receipt-thumb .photo-x { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; border-radius: 50%; background: rgba(14, 22, 20, 0.6); color: #fff; display: grid; place-items: center; }
+.receipt-add { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; border: 1.5px dashed var(--line); background: none; color: var(--mute); font-size: 11.5px; font-weight: 600; cursor: pointer; text-align: center; }
+.receipt-add[aria-busy='true'] { opacity: 0.6; }
+.receipt-mark { margin-left: 6px; vertical-align: -1px; color: var(--mute); }
+.receipt-viewer { position: fixed; inset: 0; z-index: 120; background: rgba(8, 12, 11, 0.94); display: grid; place-items: center; padding: calc(env(safe-area-inset-top) + 48px) 12px calc(env(safe-area-inset-bottom) + 16px); }
+.receipt-viewer img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 6px; touch-action: pinch-zoom; }
+.receipt-viewer p { color: #fff; }
+.receipt-close { position: absolute; top: calc(env(safe-area-inset-top) + 8px); right: 12px; width: 40px; height: 40px; border-radius: 50%; background: rgba(255, 255, 255, 0.14); color: #fff; display: grid; place-items: center; }

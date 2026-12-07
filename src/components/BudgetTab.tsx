@@ -1,10 +1,12 @@
 import { tr } from '../i18n'
+import Receipts from './Receipts'
+import { removePhoto, savePhoto } from '../lib/photos'
 import PhotoImport from './PhotoImport'
 import GroupPicker from './GroupPicker'
 import { currentGroup } from '../lib/groups'
 import { splitFor, payerFor } from '../store'
 import { tx, useTranslations } from '../lib/translate'
-import { ArrowRight, Camera, Plus, Trash2 } from 'lucide-react'
+import { ArrowRight, Camera, Plus, ReceiptText, Trash2 } from 'lucide-react'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { md, today, uid, won } from '../lib/util'
 import { CURRENCIES, baseOf, customRate, krwToBase, money, rateInBase, rateOf, resetRate, setBudget, setRateInBase, setViewerBase, onBaseChange, budgetCurrency, budgetKrw as budgetInKrw, toWon as wonOf, unit } from '../data/currencies'
@@ -197,7 +199,7 @@ export default function BudgetTab({ trip, readOnly = false }: { trip: Trip; read
             {[...trip.expenses].sort((a, b) => b.date.localeCompare(a.date)).map((e) => (
               <button key={e.id} onClick={() => !readOnly && setEdit(e)} disabled={readOnly} className={readOnly ? 'static' : undefined}>
                 <i className="dot" style={{ background: CAT[e.category].color }} />
-                <span className="grow"><b>{tx(e.title)}</b><small>{tr('{0} · {1} 결제 · {2}명', md(e.date), name(e.payer)?.name ?? '?', e.split.length)}</small></span>
+                <span className="grow"><b>{tx(e.title)}{e.receipts?.length ? <ReceiptText size={13} className="receipt-mark" aria-label={tr('영수증 {0}장', e.receipts.length)} /> : null}</b><small>{tr('{0} · {1} 결제 · {2}명', md(e.date), name(e.payer)?.name ?? '?', e.split.length)}</small></span>
                 <span style={{ textAlign: 'right' }}>
                   <b className="num" style={{ fontSize: 17 }}>{e.amount.toLocaleString('ko-KR')} {unit(e.currency)}</b>
                   {e.currency !== base && <small>{M(toWon(e))}</small>}
@@ -230,18 +232,42 @@ function ExpenseSheet({ trip, edit, onClose }: { trip: Trip; edit?: Expense | 'n
   }, [edit]) // eslint-disable-line react-hooks/exhaustive-deps
   const set = (p: Partial<Expense>) => setD((x) => (x ? { ...x, ...p } : x))
   const ok = d && d.title.trim() && d.amount > 0 && d.split.length > 0
+  // 영수증 사진: 이 창에서 새로 넣은 것은 저장하지 않고 닫으면 기기에서 지운다
+  const [added, setAdded] = useState<string[]>([])
+  const [saving, setSaving] = useState(false)
+  useEffect(() => { if (edit) setAdded([]) }, [edit])
+  const addReceipts = async (files: File[]) => {
+    setSaving(true)
+    const keys: string[] = []
+    for (const f of files.slice(0, 10)) { try { keys.push((await savePhoto(f)).key) } catch { /* 열 수 없는 형식은 건너뛴다 */ } }
+    setSaving(false)
+    if (keys.length < Math.min(files.length, 10)) toast(tr('일부 사진은 열 수 없는 형식이라 건너뛰었습니다'))
+    setAdded((a) => [...a, ...keys])
+    setD((x) => (x ? { ...x, receipts: [...(x.receipts ?? []), ...keys] } : x))
+  }
+  const dropReceipt = (k: string) => {
+    if (added.includes(k)) { void removePhoto(k); setAdded((a) => a.filter((x) => x !== k)) }
+    setD((x) => (x ? { ...x, receipts: (x.receipts ?? []).filter((y) => y !== k) } : x))
+  }
+  const cancel = () => { added.forEach((k) => void removePhoto(k)); onClose() }
   // 자주 쓰는 통화: 여행지 통화, 원화, 이 여행에서 이미 쓴 통화
   const quick = [...new Set([trip.currency, 'KRW', ...trip.expenses.map((e) => e.currency), ...(d ? [d.currency] : [])])].filter((c) => c !== '')
 
   const save = () => {
     if (!d) return
-    mutate(trip.id, (t) => { const i = t.expenses.findIndex((e) => e.id === d.id); if (i >= 0) t.expenses[i] = d; else t.expenses.push(d) })
+    // 뺀 영수증 중 이 기기에만 있던 사진은 지운다 (Drive에 올라간 것은 기록 탭 사진처럼 그대로 둔다)
+    for (const k of existing?.receipts ?? []) if (!d.receipts?.includes(k) && k.startsWith('photo-')) void removePhoto(k)
+    const clean = { ...d, receipts: d.receipts?.length ? d.receipts : undefined }
+    mutate(trip.id, (t) => { const i = t.expenses.findIndex((e) => e.id === d.id); if (i >= 0) t.expenses[i] = clean; else t.expenses.push(clean) })
     toast(tr('지출을 기록했습니다')); onClose()
   }
-  const remove = () => { mutate(trip.id, (t) => { t.expenses = t.expenses.filter((e) => e.id !== d?.id) }); toast(tr('지출을 삭제했습니다')); onClose() }
+  const remove = () => {
+    for (const k of [...(existing?.receipts ?? []), ...added]) if (k.startsWith('photo-')) void removePhoto(k)
+    mutate(trip.id, (t) => { t.expenses = t.expenses.filter((e) => e.id !== d?.id) }); toast(tr('지출을 삭제했습니다')); onClose()
+  }
 
   return (
-    <Sheet open={Boolean(edit && d)} onClose={onClose} title={existing ? tr('지출 수정') : tr('지출 기록')}
+    <Sheet open={Boolean(edit && d)} onClose={cancel} title={existing ? tr('지출 수정') : tr('지출 기록')}
       foot={<>
         {existing && <button className="btn btn-ghost" style={{ flex: 'none', color: 'var(--warn)' }} onClick={remove} aria-label={tr('지출 삭제')}><Trash2 size={18} /></button>}
         <button className="btn btn-primary" disabled={!ok} onClick={save}>{existing ? tr('변경 내용 저장') : tr('지출 기록')}</button>
@@ -267,6 +293,9 @@ function ExpenseSheet({ trip, edit, onClose }: { trip: Trip; edit?: Expense | 'n
             <div className="chips">{CATS.map((c) => <button key={c} className="chip" aria-pressed={d.category === c} onClick={() => set({ category: c })}>{CAT[c].label}</button>)}</div>
           </div>
           <label className="field"><span>{tr('날짜')}</span><input type="date" value={d.date} onChange={(e) => set({ date: e.target.value })} /></label>
+          <div className="field"><span>{tr('영수증 사진 (필요할 때만)')}</span>
+            <Receipts keys={d.receipts ?? []} onAdd={addReceipts} onRemove={dropReceipt} busy={saving} />
+          </div>
           <div className="field"><span>{tr('결제한 사람')}</span>
             <div className="chips">{trip.members.map((m) => <button key={m.id} className="chip" aria-pressed={d.payer === m.id} onClick={() => set({ payer: m.id })}>{m.name}</button>)}</div>
           </div>

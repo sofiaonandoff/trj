@@ -42,7 +42,8 @@ export function viewOf(t: Trip): Trip {
     stays: (t.stays ?? []).map(({ u: _u, code: _c, ...st }) => st),
     members: t.members.map((m) => ({ id: m.id, name: m.name, color: m.color })),
     groups: t.groups?.map(({ u: _u, ...g }) => g),
-    expenses: t.expenses.map(({ u: _u, ...e }) => e),
+    // 영수증 사진은 카드 번호·이름이 찍혀 있을 수 있어 보기 링크에는 넣지 않는다
+    expenses: t.expenses.map(({ u: _u, receipts: _r, ...e }) => e),
     checklist: t.checklist.map(({ u: _u, ...c }) => c),
     journal: {},
     tx: t.tx, txv: t.txv,

@@ -1,7 +1,8 @@
 import { tr } from '../i18n'
+import { removePhoto, savePhoto } from '../lib/photos'
 import { BedDouble, CalendarCheck, Loader2, Plane, Receipt, Undo2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { applyDraft, applyExpenseOnly, dateFromLabel, readTripPhoto, switchAirport, switchStay, undoApplied, type Applied, type StayChoice } from '../lib/photoImport'
+import { applyDraft, applyExpenseOnly, attachReceipt, expenseOfApplied, dateFromLabel, readTripPhoto, switchAirport, switchStay, undoApplied, type Applied, type StayChoice } from '../lib/photoImport'
 import { md, won } from '../lib/util'
 import { putFlight, useStore } from '../store'
 import type { Trip } from '../types'
@@ -44,6 +45,13 @@ export default function PhotoImport({ trip, files, current, onClose, onGo, mode 
             if (!alive) return
             const results: Applied[] = []
             mutate(trip.id, (t) => { for (const d of drafts) results.push(budget ? applyExpenseOnly(t, d, currentGroup(trip.id)) : applyDraft(t, d, putFlight, currentGroup(trip.id))) })
+            // 넣은 사진을 그 지출의 영수증으로 붙여 둔다 (지출 수정에서 빼거나 더할 수 있다). 사진 파일만 (PDF 제외)
+            const now = useStore.getState().trips.find((x) => x.id === trip.id)
+            const exp = now && results.map((r) => expenseOfApplied(now, r)).find(Boolean)
+            if (exp && b.f.type.startsWith('image/')) {
+              const key = await savePhoto(b.f).then((x) => x.key).catch(() => undefined)
+              if (key) mutate(trip.id, (t) => attachReceipt(t, exp, key))
+            }
             // 예산 탭: 금액이 없는 항목(같은 사진의 항공편 등)은 보여 주지 않는다. 하나도 없으면 '금액을 찾지 못했습니다'
             set(b.job.id, { status: 'done', results: budget ? results.filter((r) => !('noAmount' in r && r.noAmount)) : results })
           } catch (e) {
@@ -60,6 +68,10 @@ export default function PhotoImport({ trip, files, current, onClose, onGo, mode 
   const undo = (jobId: number, k: number) => {
     const a = jobs.find((j) => j.id === jobId)?.results[k]
     if (!a) return
+    // 붙여 둔 영수증 사진(이 기기에만 있는 것)도 지운다
+    const now = useStore.getState().trips.find((x) => x.id === trip.id)
+    const exp = now && expenseOfApplied(now, a)
+    for (const k of (exp && now?.expenses.find((e) => e.id === exp)?.receipts) || []) if (k.startsWith('photo-')) void removePhoto(k)
     mutate(trip.id, (t) => undoApplied(t, a))
     setJobs((js) => js.map((j) => (j.id === jobId ? { ...j, results: j.results.map((r, i) => (i === k ? { ...r, undone: true } : r)) } : j)))
   }

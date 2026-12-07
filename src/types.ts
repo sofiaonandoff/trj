@@ -119,6 +119,8 @@ export interface Expense {
   payer: string // member id
   split: string[] // member ids
   date: string
+  /** 영수증 사진 키 (기기 'photo-…' 또는 Drive 'drive:…'). 상세 내역을 나중에 확인할 때 */
+  receipts?: string[]
 }
 
 export interface CheckItem {

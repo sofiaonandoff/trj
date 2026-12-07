@@ -1,5 +1,6 @@
 // 예산 탭에서 넣은 사진: 일정은 그대로, 금액만 지출로
-import { applyExpenseOnly } from '../src/lib/photoImport'
+import { applyExpenseOnly, attachReceipt, expenseOfApplied } from '../src/lib/photoImport'
+import { viewOf } from '../src/lib/share'
 import type { Trip } from '../src/types'
 
 let fail = 0
@@ -18,4 +19,11 @@ applyExpenseOnly(t2, stayDraft as never, 'g')
 check('그룹 화면이면 그룹 사람끼리 나눈다', t2.expenses[0].group === 'g' && t2.expenses[0].split.join() === 'B' && t2.expenses[0].payer === 'B', t2.expenses[0])
 const none = applyExpenseOnly(t2, { date: '2027-02-12', dateFrom: 'image', flight: { id: 'f', flightNo: 'FD3249', from: 'KKC', to: 'DMK', depDate: '2027-02-12', depTime: '12:15', arrDate: '2027-02-12', arrTime: '13:15' } } as never)
 check('금액이 없으면 기록하지 않는다 (항공편도 넣지 않는다)', none.noAmount === true && t2.flights.length === 0 && t2.expenses.length === 1)
+// 영수증 사진: 사진에서 만든 지출(숙박비는 숙소에 묶인 지출)에 붙이고, 보기 링크에는 넣지 않는다
+const t3 = trip()
+const ra = applyExpenseOnly(t3, stayDraft as never)
+const id = expenseOfApplied(t3, ra)
+attachReceipt(t3, id!, 'photo-abc'); attachReceipt(t3, id!, 'photo-abc')
+check('영수증 붙이기 (같은 사진은 한 번만)', JSON.stringify(t3.expenses[0].receipts) === '["photo-abc"]', t3.expenses[0])
+check('보기 링크에는 영수증 사진을 넣지 않는다', !JSON.stringify(viewOf(t3)).includes('photo-abc') && viewOf(t3).expenses.length === 1)
 process.exit(fail ? 1 : 0)

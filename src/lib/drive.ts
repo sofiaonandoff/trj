@@ -400,7 +400,7 @@ export async function startSharing(tripId: string): Promise<string> {
   if (!t?.drive?.fileId) throw new Error(tr('Drive에 올리지 못했습니다'))
   if (!t.drive.role) {
     store().patchDrive(tripId, { role: 'owner' })
-    for (const j of Object.values(t.journal)) for (const k of j.photos) if (k.startsWith('drive:')) await openToCompanions(k.slice(6))
+    for (const k of tripPhotoKeys(t)) if (k.startsWith('drive:')) await openToCompanions(k.slice(6))
   }
   setStatus({ kind: 'idle', lastSync: Date.now() })
   return t.drive.fileId
@@ -490,7 +490,7 @@ export async function trashTrip(t: Trip): Promise<boolean> {
   const r = await trash(id)
   if (!r.ok && r.status !== 404) throw new Error(tr('Drive 파일을 지우지 못했습니다'))
   // 사진은 여행마다 따로 올린 파일이라 함께 옮긴다 (실패해도 여행 삭제는 계속한다)
-  const photos = Object.values(t.journal).flatMap((j) => j.photos).filter((k) => k.startsWith('drive:')).map((k) => k.slice(6))
+  const photos = tripPhotoKeys(t).filter((k) => k.startsWith('drive:')).map((k) => k.slice(6))
   await Promise.allSettled(photos.map(trash))
   return true
 }
@@ -585,9 +585,11 @@ export async function openSharedTrip(fileId: string, switchAccount = false): Pro
 }
 
 /* ── 사진 백업 ── */
+/** 여행의 모든 사진 키 (기록 사진 + 지출 영수증) */
+export const tripPhotoKeys = (t: Trip) => [...Object.values(t.journal).flatMap((j) => j.photos), ...t.expenses.flatMap((e) => e.receipts ?? [])]
 /** 아직 Drive에 올리지 않은 사진 수 (모든 여행) */
 export function localPhotoCount(trips: Trip[] = store().trips) {
-  return trips.reduce((n, t) => n + Object.values(t.journal).reduce((m, j) => m + j.photos.filter((k) => k.startsWith('photo-')).length, 0), 0)
+  return trips.reduce((n, t) => n + tripPhotoKeys(t).filter((k) => k.startsWith('photo-')).length, 0)
 }
 
 async function ensurePhotoFolder(): Promise<string> {
@@ -637,6 +639,22 @@ async function backupPhotos() {
         const remote = `drive:${id}`
         await putPhoto(remote, blob)
         store().mutate(t.id, (x) => { const e = x.journal[date]; if (e) e.photos = e.photos.map((k) => (k === key ? remote : k)) })
+        await removePhoto(key)
+        done++
+      }
+    }
+    // 지출 영수증 사진
+    for (const e of t.expenses) {
+      for (const key of (e.receipts ?? []).filter((k) => k.startsWith('photo-'))) {
+        if (done >= 12) { scheduleSync(2000); return }
+        const drop = (x: Trip) => { const ex = x.expenses.find((y) => y.id === e.id); if (ex) ex.receipts = (ex.receipts ?? []).filter((k) => k !== key) }
+        const blob = await getPhoto(key)
+        if (!blob) { store().mutate(t.id, drop); continue }
+        const id = await uploadPhoto(blob, `${t.title} ${tr('영수증')} ${e.date} ${e.title}.jpg`.replace(/[\\/:*?"<>|]/g, ' '))
+        if (t.drive?.role) await openToCompanions(id)
+        const remote = `drive:${id}`
+        await putPhoto(remote, blob)
+        store().mutate(t.id, (x) => { const ex = x.expenses.find((y) => y.id === e.id); if (ex) ex.receipts = (ex.receipts ?? []).map((k) => (k === key ? remote : k)) })
         await removePhoto(key)
         done++
       }
