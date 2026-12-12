@@ -192,6 +192,8 @@ export interface Trip {
 export interface DriveLink {
   /** 초대받은 여행인데 지금 Google 계정으로 열 수 없다 (이메일이 바뀌었거나 다른 계정으로 로그인) */
   noAccess?: boolean
+  /** 예전 초대 링크로 들어온 파일 id (지금 쓰는 파일과 다를 때): 그 링크로 다시 들어와도 바로 이 여행으로 */
+  joinedFrom?: string
   fileId?: string
   version?: string
   /** 이 시각의 내용까지 Drive에 올라가 있다 */

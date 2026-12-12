@@ -7,7 +7,7 @@ import { onAnnounced, takeAnnounced, type Invitee } from '../lib/invite'
 import { shareLink } from '../lib/share'
 import WidgetSheet from './WidgetSheet'
 import { NoViewServer, createViewLink, onViewLinks, removeViewLink, savedViewLink, shortViewLink } from '../lib/viewLink'
-import { driveConfigured, reopenWithAccount, startViewLink, stopViewLink, viewLink } from '../lib/drive'
+import { driveConfigured, reconnectDrive, reopenWithAccount, startViewLink, stopViewLink, useDriveStatus, viewLink } from '../lib/drive'
 import { diffDays, download, fmtRange, haptic, today } from '../lib/util'
 import { useStore } from '../store'
 import type { Trip } from '../types'
@@ -41,6 +41,7 @@ export default function TripPage({ id }: { id: string }) {
   useEffect(() => { prefetchTrip(useStore.getState().trips.find((t) => t.id === id)) }, [id])
   const [invites, setInvites] = useState<Invitee[]>()
   const [reopening, setReopening] = useState(false)
+  const drive = useDriveStatus()
   // 새 여행을 만들며 편집 권한을 준 동행이 있으면, 동행 관리를 열어 초대장을 보내게 한다
   useEffect(() => {
     const show = (p: Invitee[]) => { setInvites(p); setPeople(true) }
@@ -86,6 +87,18 @@ export default function TripPage({ id }: { id: string }) {
             try { if (await reopenWithAccount(trip.id)) toast(tr('초대받은 계정으로 다시 열고 최신 내용을 받았습니다')); else toast(tr('여행 파일을 고르지 않았습니다. 초대받은 계정인지 확인하세요')) }
             catch (e) { toast((e as Error).message) } finally { setReopening(false) }
           }}>{reopening ? tr('여는 중') : tr('초대받은 계정으로 다시 열기')}</button>
+        </div>
+      )}
+
+      {/* 함께 쓰는 여행인데 Google 연결이 끊겼다 (토큰은 한 시간짜리): 동행의 변경을 아직 못 받았다는 걸 크게 알린다 */}
+      {trip.drive?.role && !trip.drive.noAccess && drive.kind === 'reconnect' && (
+        <div className="access-bar" role="status">
+          <p>{tr('Google 연결이 끊겨 동행이 고친 최신 내용을 아직 받지 못했습니다.')}</p>
+          <button className="btn btn-primary" disabled={reopening} onClick={async () => {
+            setReopening(true)
+            try { await reconnectDrive(); toast(tr('최신 내용을 받았습니다')) }
+            catch (e) { toast((e as Error).message) } finally { setReopening(false) }
+          }}>{reopening ? tr('받는 중') : tr('최신 내용 받기')}</button>
         </div>
       )}
 

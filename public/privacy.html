@@ -46,7 +46,7 @@
     <ul>
       <li>앱은 <code>drive.file</code> 권한만 요청합니다. 이 권한으로는 앱이 만든 파일과 사용자가 직접 선택한 파일에만 접근할 수 있고, Drive의 다른 파일은 볼 수 없습니다.</li>
       <li>함께 편집을 쓰면, 사용자가 입력한 동행의 Google 계정에 Drive 편집 권한을 줍니다 (초대장은 사용자가 직접 보냅니다). 편집자 목록(이름·이메일)은 공유 상태를 보여 주는 데에만 사용합니다.</li>
-      <li>Google 로그인 정보(액세스 토큰)는 브라우저 메모리에만 두고 저장하거나 전송하지 않습니다.</li>
+      <li>Google 로그인 정보(액세스 토큰, 한 시간 뒤 만료)는 앱을 다시 열어도 바로 최신 내용을 받도록 이 기기의 브라우저 저장소에만 두며, Google 외에는 보내지 않습니다. 만료되면 쓰지 않고, Drive 연결을 끊으면 지웁니다.</li>
       <li>앱이 Google API로부터 받은 정보의 사용과 이전은 제한적 사용(Limited Use) 요구사항을 포함한 <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API 서비스 사용자 데이터 정책</a>을 따릅니다. 받은 정보는 광고에 사용하거나 판매하지 않으며, AI 모델 학습에 사용하지 않습니다.</li>
     </ul>
 
@@ -91,7 +91,7 @@
     <ul>
       <li>The app requests only the <code>drive.file</code> scope. It can access only files the app created or files you choose, and cannot see the rest of your Drive.</li>
       <li>When you edit together, the companion Google accounts you enter get editing access in Drive (you send the invite yourself). The list of editors (names and emails) is used only to show who the trip is shared with.</li>
-      <li>Your Google access token stays in browser memory and is never stored or transmitted elsewhere.</li>
+      <li>Your Google access token (expires after one hour) is kept only in this device's browser storage so reopening the app loads the latest changes right away. It is sent only to Google, is not used after it expires, and is deleted when you disconnect Drive.</li>
       <li>The app's use and transfer of information received from Google APIs adheres to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements. This information is not used for advertising, not sold, and not used to train AI models.</li>
     </ul>
 

@@ -58,7 +58,18 @@ type Gis = { accounts: { oauth2: {
 } } }
 const gis = () => (window as unknown as { google?: Gis }).google
 
-let token: { value: string; expiresAt: number } | null = null
+/*
+ * Google 접근 토큰 (한 시간짜리, Drive의 이 앱 파일만). 기기에 기억해 두어 앱을 다시 열거나 링크로 들어와도
+ * 한 시간 안이면 다시 연결하지 않고 바로 최신 내용을 받는다. 토큰을 다시 받으려면 버튼을 눌러야 해서(팝업)다.
+ */
+const TOKEN_KEY = 'trj-gtoken'
+let token: { value: string; expiresAt: number } | null = (() => {
+  try { const t = JSON.parse(localStorage.getItem(TOKEN_KEY) ?? 'null') as { value: string; expiresAt: number } | null; return t && t.expiresAt > Date.now() ? t : null } catch { return null }
+})()
+function setToken(t: typeof token) {
+  token = t
+  try { if (t) localStorage.setItem(TOKEN_KEY, JSON.stringify(t)); else localStorage.removeItem(TOKEN_KEY) } catch { /* 저장 못 하면 이번 실행에서만 */ }
+}
 let gisPromise: Promise<void> | null = null
 
 function loadScript(src: string): Promise<void> {
@@ -87,7 +98,7 @@ async function requestToken(selectAccount = false): Promise<string> {
       client_id: CLIENT_ID, scope: SCOPE,
       callback: (r) => {
         if (r.error || !r.access_token) return reject(new Error(tr('Google 연결을 취소했습니다')))
-        token = { value: r.access_token, expiresAt: Date.now() + (r.expires_in ?? 3600) * 1000 }
+        setToken({ value: r.access_token, expiresAt: Date.now() + (r.expires_in ?? 3600) * 1000 })
         resolve(r.access_token)
       },
       error_callback: () => reject(new Error(tr('Google 연결을 취소했습니다'))),
@@ -110,7 +121,7 @@ class AuthError extends Error {}
 async function api(url: string, init: RequestInit = {}): Promise<Response> {
   if (!tokenValid()) throw new AuthError(tr('로그인이 만료되었습니다'))
   const res = await fetch(url, { ...init, headers: { ...(init.headers ?? {}), Authorization: `Bearer ${token!.value}` } })
-  if (res.status === 401) { token = null; throw new AuthError(tr('로그인이 만료되었습니다')) }
+  if (res.status === 401) { setToken(null); throw new AuthError(tr('로그인이 만료되었습니다')) }
   return res
 }
 
@@ -118,7 +129,10 @@ async function api(url: string, init: RequestInit = {}): Promise<Response> {
 /** 앱을 열 때: 전에 연결해 두었다면 '다시 연결' 상태로 둔다 */
 export function initDrive() {
   if (!CLIENT_ID || !getMeta().connected) return
-  setStatus(tokenValid() ? { kind: 'idle', lastSync: getMeta().lastSync } : { kind: 'reconnect', pending: pendingCount() })
+  if (!tokenValid()) return setStatus({ kind: 'reconnect', pending: pendingCount() })
+  setStatus({ kind: 'idle', lastSync: getMeta().lastSync })
+  // 기억해 둔 토큰이 아직 쓸 만하면 열자마자 동행의 변경을 받는다
+  void syncNow({ pull: true }).then(() => reattachQuiet()).catch(() => undefined)
 }
 
 export async function connectDrive() {
@@ -132,7 +146,7 @@ export async function connectDrive() {
 
 export function disconnectDrive() {
   if (token) gis()?.accounts.oauth2.revoke(token.value)
-  token = null
+  setToken(null)
   setMeta({ connected: false })
   setStatus({ kind: 'off' })
 }
@@ -399,6 +413,21 @@ export async function reattachShared(only?: string): Promise<number> {
   return n
 }
 
+/** 로그인이 살아 있고 지금 계정으로 열리는 파일이면 버튼 없이 연다 (예전 초대 링크로 들어온 경우). 못 열면 null */
+export async function openSharedQuiet(fileId: string): Promise<string | null> {
+  if (!tokenValid()) return null
+  const meta = await remoteMeta(fileId).catch(() => null)
+  return meta && !meta.trashed ? openSharedTrip(fileId).catch(() => null) : null
+}
+
+/** 버튼 없이 할 수 있는 만큼만: 지금 계정으로 열리는데 '권한 없음' 표시가 남은 초대 여행을 최신으로 (파일 선택 창은 띄우지 않는다) */
+async function reattachQuiet() {
+  for (const t of store().trips.filter((x) => x.drive?.role === 'editor' && x.drive.fileId && (x.drive.noAccess || x.drive.error))) {
+    const meta = await remoteMeta(t.drive!.fileId!).catch(() => null)
+    if (meta && !meta.trashed) await openSharedTrip(t.drive!.fileId!).catch(() => null)
+  }
+}
+
 /** 이 여행을 다른(초대받은) Google 계정으로 다시 연다: 계정 고르기 → 파일 고르기 → 최신 내용 받기 */
 export async function reopenWithAccount(tripId: string): Promise<boolean> {
   const t = store().trips.find((x) => x.id === tripId)
@@ -605,7 +634,7 @@ export async function whoAmI(): Promise<string | undefined> {
 
 /** 초대 링크로 들어온 여행을 연다. 여행 id를 돌려주고, 사용자가 파일을 고르지 않았으면 null */
 export async function openSharedTrip(fileId: string, switchAccount = false): Promise<string | null> {
-  if (switchAccount) { token = null; await requestToken(true) } else if (!tokenValid()) await requestToken()
+  if (switchAccount) { setToken(null); await requestToken(true) } else if (!tokenValid()) await requestToken()
   setMeta({ connected: true })
   let meta = await remoteMeta(fileId)
   if (!meta && sharingConfigured) {
@@ -614,7 +643,19 @@ export async function openSharedTrip(fileId: string, switchAccount = false): Pro
   }
   if (!meta) throw new Error(tr('이 여행을 열 권한이 없습니다. 초대받은 Google 계정으로 로그인했는지 확인하세요'))
   const remote = await download(fileId)
-  const mine = store().trips.find((x) => x.id === remote.id)?.drive?.role === 'owner'
+  const local = store().trips.find((x) => x.id === remote.id)
+  const mine = local?.drive?.role === 'owner'
+  // 예전 초대 링크: 이 기기가 이미 같은 여행의 다른(지금 쓰는) 파일에 이어져 있고 그 파일이 열리면, 연결은 그대로 두고 내용만 합친다
+  const current = local?.drive?.fileId
+  if (current && current !== fileId) {
+    const cm = await remoteMeta(current).catch(() => null)
+    if (cm && !cm.trashed) {
+      mergeIntoLocal(remote, { error: undefined, noAccess: undefined, joinedFrom: fileId })
+      setStatus({ kind: 'idle', lastSync: getMeta().lastSync })
+      await syncNow({ pull: true }).catch(() => undefined)
+      return remote.id
+    }
+  }
   const { merged } = mergeIntoLocal(remote, {
     fileId, version: meta.version, role: mine ? 'owner' : 'editor', error: undefined, noAccess: undefined,
     modifiedBy: meta.lastModifyingUser?.me ? undefined : meta.lastModifyingUser?.displayName, modifiedAt: meta.modifiedTime,

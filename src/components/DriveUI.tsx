@@ -2,7 +2,7 @@ import { tr } from '../i18n'
 import { Cloud, CloudOff, FileUp, Link2, RefreshCw, Users, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import {
-  connectDrive, driveConfigured, inviteByEmail, joinLink, listBackups, listEditors, openSharedTrip, reconnectDrive, removeEditor,
+  connectDrive, driveConfigured, inviteByEmail, joinLink, listBackups, listEditors, openSharedQuiet, openSharedTrip, reconnectDrive, removeEditor,
   restoreBackup, sharingConfigured, startSharing, syncNow, tokenValid, useDriveStatus, whoAmI, type Backup, type Editor,
 } from '../lib/drive'
 import { parseTripFile } from '../lib/share'
@@ -168,6 +168,20 @@ export function JoinPage({ fileId }: { fileId: string }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [account, setAccount] = useState<string | null>(null)
+  // 이 기기에 이미 있는 여행의 (예전) 초대 링크: 초대 화면 없이 여행으로 가고, 로그인이 살아 있으면 최신 내용을 받는다
+  const known = useStore((s) => s.trips.find((t) => t.drive?.fileId === fileId || t.drive?.joinedFrom === fileId))
+  useEffect(() => {
+    if (known) {
+      go(`/trip/${known.id}`, true)
+      void openSharedQuiet(fileId)
+      return
+    }
+    // 처음 보는 링크라도 로그인이 살아 있고 열리는 파일이면 바로 연다
+    let gone = false
+    setBusy(true)
+    void openSharedQuiet(fileId).then((id) => { if (!gone && id) go(`/trip/${id}`, true) }).finally(() => { if (!gone) setBusy(false) })
+    return () => { gone = true }
+  }, [known?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const open = async (switchAccount = false) => {
     setBusy(true); setError(''); setAccount(null)
