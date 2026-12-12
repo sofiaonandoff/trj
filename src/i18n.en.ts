@@ -725,4 +725,5 @@ export const EN: Record<string, string> = {
   "초대받은 계정으로 다시 열고 최신 내용을 받았습니다": "Reopened with the invited account and got the latest version",
   "여행 파일을 고르지 않았습니다. 초대받은 계정인지 확인하세요": "No trip file was selected. Check that this is the invited account.",
   "초대받은 계정으로 다시 열기": "Reopen with invited account",
+  "{0}에서 {1}": "{1} from {0}",
 }

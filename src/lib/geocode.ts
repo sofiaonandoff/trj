@@ -65,7 +65,51 @@ type Row = {
  * OpenStreetMap Nominatim으로 장소를 찾는다. near가 있으면 그 주변 결과를 먼저 보여 준다.
  * 현지 문자(태국어 등)로만 등록된 곳도 고른 언어 → 영어 → 국제 표기 순으로 읽을 수 있는 이름을 쓴다.
  */
+/**
+ * 두 번째 검색 (Photon, OpenStreetMap): 쓰는 중인 낱말('shelly bea')도 찾고 오타에 너그럽다.
+ * 여행 구간 근처를 먼저. 실패하면 빈 목록 (Nominatim 결과만 쓴다)
+ */
+async function searchPhoton(q: string, near?: { lat: number; lng: number }, signal?: AbortSignal): Promise<GeoResult[]> {
+  try {
+    const u = new URL('https://photon.komoot.io/api/')
+    u.search = new URLSearchParams({ q, limit: '8', ...(lang === 'en' ? { lang: 'en' } : {}), ...(near ? { lat: String(near.lat), lon: String(near.lng), location_bias_scale: '0.3' } : {}) }).toString()
+    const res = await fetch(u, { signal })
+    if (!res.ok) return []
+    type F = { geometry: { coordinates: [number, number] }; properties: Record<string, string | undefined> }
+    const j = (await res.json()) as { features?: F[] }
+    return (j.features ?? []).filter((f) => f.properties.name && f.geometry?.coordinates).map((f): GeoResult => {
+      const p = f.properties
+      const place = [p.district ?? p.locality, p.city ?? p.county, p.state].filter((x, i, a): x is string => Boolean(x) && a.indexOf(x) === i)
+      return { name: p.name!, detail: place.slice(0, 3).join(', '), lat: f.geometry.coordinates[1], lng: f.geometry.coordinates[0], country: p.country ?? '', category: categoryByName(p.name!) ?? guess(p.osm_key ?? '', p.osm_value ?? '') }
+    })
+  } catch (e) {
+    if ((e as Error).name === 'AbortError') throw e
+    return []
+  }
+}
+
+/** 같은 곳인가 (이름이 같고 300m 안) */
+const samePlace = (a: GeoResult, b: GeoResult) => Math.abs(a.lat - b.lat) < 0.003 && Math.abs(a.lng - b.lng) < 0.004 && norm(a.name) === norm(b.name)
+
+/**
+ * 장소 검색: Nominatim(정확한 이름, 한국어 이름)과 Photon(쓰는 중인 낱말, 오타)을 함께 묻고 합친다.
+ * 한글로 찾았는데 아무것도 없으면 ('셸리 비치') 영어로 옮겨 한 번 더 찾는다.
+ */
 export async function searchPlaces(q: string, near?: { lat: number; lng: number }, signal?: AbortSignal): Promise<GeoResult[]> {
+  const [a, b] = await Promise.allSettled([searchNominatim(q, near, signal), searchPhoton(q, near, signal)])
+  if (a.status === 'rejected' && (a.reason as Error)?.name === 'AbortError') throw a.reason
+  const first = a.status === 'fulfilled' ? a.value : []
+  const extra = (b.status === 'fulfilled' ? b.value : []).filter((p) => !first.some((f) => samePlace(f, p)))
+  const all = [...first, ...extra].slice(0, 10)
+  if (!all.length && a.status === 'rejected' && b.status !== 'fulfilled') throw a.reason
+  if (all.length || !/[가-힣]/.test(q)) return all
+  // 한글 이름으로는 지도에 없는 외국 장소: 영어로 옮겨 다시 찾는다
+  const { translateTexts } = await import('./translate')
+  const [en] = await translateTexts([q], 'en').catch(() => [q])
+  return en && en !== q && !/[가-힣]/.test(en) ? searchPlaces(en, near, signal) : all
+}
+
+async function searchNominatim(q: string, near?: { lat: number; lng: number }, signal?: AbortSignal): Promise<GeoResult[]> {
   const u = new URL('https://nominatim.openstreetmap.org/search')
   u.search = new URLSearchParams({ format: 'jsonv2', limit: '8', 'accept-language': `${lang},en`, addressdetails: '1', namedetails: '1', q }).toString()
   if (near) u.searchParams.set('viewbox', `${near.lng - 0.7},${near.lat + 0.7},${near.lng + 0.7},${near.lat - 0.7}`)

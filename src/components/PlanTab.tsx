@@ -4,7 +4,7 @@ import GroupPicker, { GroupTabs, GroupTag } from './GroupPicker'
 import { tx, useTranslations } from '../lib/translate'
 import { Reorder, useDragControls } from 'framer-motion'
 import { BedDouble, Camera, Check, Clock, ExternalLink, GripVertical, MapPin, Plane, Plus, Route, Search, Sparkles, Trash2 } from 'lucide-react'
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { CORE_AIRPORTS, airlineOf, airport } from '../data/airports'
 import { CATEGORY, destination } from '../data/destinations'
 import { aiMessage, aiSuggest } from '../lib/ai'
@@ -324,6 +324,7 @@ function AddPlaceSheet({ open, initial, onClose, trip, di }: { open: boolean; in
     if (initial === 'ai-auto') void askAi()
   }, [di, open]) // eslint-disable-line react-hooks/exhaustive-deps
   const [q, setQ] = useState('')
+  const searchRef = useRef<HTMLInputElement>(null)
   const [results, setResults] = useState<GeoResult[]>()
   const [error, setError] = useState('')
   const picks = useMemo(() => (dest && open ? suggestions(dest, trip, di) : []), [dest, trip, di, open])
@@ -408,15 +409,20 @@ function AddPlaceSheet({ open, initial, onClose, trip, di }: { open: boolean; in
       ) : (
         <>
           <label className="field"><span className="sr">{tr('장소 검색')}</span>
-            <input autoFocus placeholder={tr('{0}에서 가고 싶은 곳', leg.city)} value={q} onChange={(e) => setQ(e.target.value)} />
+            <input ref={searchRef} autoFocus enterKeyHint="search" placeholder={tr('{0}에서 가고 싶은 곳', leg.city)} value={q} onChange={(e) => setQ(e.target.value)} />
           </label>
           {error && <p className="hint" style={{ color: 'var(--warn)' }}>{error}</p>}
           {results && (results.length ? (
             <div className="list" style={{ marginTop: 10 }}>
               {results.map((r, i) => (
-                <button key={i} onClick={() => add({ id: uid(), name: r.name, lat: r.lat, lng: r.lng, category: r.category, duration: 60 })}>
+                <button key={i} onClick={() => {
+                  add({ id: uid(), name: r.name, lat: r.lat, lng: r.lng, category: r.category, duration: 60 })
+                  // 고른 뒤에는 검색어를 비워 다음 장소를 바로 찾게 한다
+                  setQ(''); setResults(undefined); searchRef.current?.focus()
+                }}>
                   <MapPin size={18} className="mute" />
-                  <span className="grow"><b>{r.name}</b><small>{[r.local, r.detail].filter(Boolean).join(' · ')}</small></span>
+                  {/* 이름이 같은 곳(시드니의 Shelly Beach 두 곳 등)을 가를 수 있게 동네와 거리를 함께 */}
+                  <span className="grow"><b>{r.name}</b><small>{[r.local, r.detail, !r.airport && distLabel(km(leg, r)) && tr('{0}에서 {1}', leg.city, distLabel(km(leg, r)))].filter(Boolean).join(' · ')}</small></span>
                   <Plus size={18} className="mute" />
                 </button>
               ))}
