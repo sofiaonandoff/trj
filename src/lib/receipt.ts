@@ -360,11 +360,22 @@ export function findCode(text: string): string | undefined {
 
 const CURRENCY: [RegExp, string][] = [
   [/฿|THB|บาท/i, 'THB'], [/₩|KRW|원(?![가-힣])|\bW(?=\d{1,3}[,.]\d)/, 'KRW'], [/NT\$|TWD|NTD|元/i, 'TWD'], [/¥|円|JPY/i, 'JPY'], [/CNY|RMB|人民币/i, 'CNY'],
-  [/₫|VND|đ(?![a-z])/i, 'VND'], [/€|EUR/i, 'EUR'], [/£|GBP/i, 'GBP'], [/HK\$|HKD/i, 'HKD'], [/S\$|SGD/i, 'SGD'], [/NZ\$|\bNZD\b/, 'NZD'], [/A\$|\bAUD\b/, 'AUD'], [/C\$|\bCAD\b/, 'CAD'], [/\bMYR\b|\bRM(?=\s?\d)/, 'MYR'],
+  [/₫|VND|đ(?![a-z])/i, 'VND'], [/€|\bEUR\b/i, 'EUR'], [/£|GBP/i, 'GBP'], [/HK\$|HKD/i, 'HKD'], [/S\$|SGD/i, 'SGD'], [/NZ\$|\bNZD\b/, 'NZD'], [/A\$|\bAUD\b/, 'AUD'], [/C\$|\bCAD\b/, 'CAD'], [/\bMYR\b|\bRM(?=\s?\d)/, 'MYR'],
   [/₱|\bPHP\b/, 'PHP'], [/\bIDR\b|\bRp(?=\s?\d)/, 'IDR'], [/\bCHF\b/, 'CHF'], [/\bAED\b/, 'AED'], [/US\$|USD|\$/i, 'USD'],
 ]
+/** 달러를 쓰는 통화: 영수증의 맨 '$'는 그 나라 달러다 */
+const DOLLARS = new Set(['AUD', 'NZD', 'CAD', 'SGD', 'HKD', 'TWD', 'USD'])
 export function findCurrency(text: string, fallback: string): string {
-  for (const [re, code] of CURRENCY) if (re.test(text)) return code === 'USD' && /HK\$|S\$|NT\$|NZ\$|A\$|C\$/.test(text) ? fallback : code
+  for (const [re, code] of CURRENCY) {
+    if (!re.test(text)) continue
+    if (code !== 'USD') return code
+    if (/HK\$|S\$|NT\$|NZ\$|A\$|C\$/.test(text)) return fallback
+    if (/US\$|USD/i.test(text)) return 'USD'
+    // 맨 '$': 영수증에 적힌 나라(호주 주소·ABN, 뉴질랜드 주소·GST 번호)를 먼저, 없으면 여행 통화가 달러면 그것
+    if (/\b(?:NSW|VIC|QLD|TAS|ACT)\s*\d{4}\b|australia|\bABN\b/i.test(text)) return 'AUD'
+    if (/new\s*zealand|\bGST\s*(?:no|number|reg)|\bNZBN\b/i.test(text)) return 'NZD'
+    return DOLLARS.has(fallback) ? fallback : 'USD'
+  }
   return fallback
 }
 
@@ -398,10 +409,22 @@ function parsePlain(s: string): number | undefined {
 const TOTAL = /주문\s*금액|최종\s*결제|실\s*결제|간편\s*결제|[\d,]\s*원?\s*예약(?:하기)?\s*$|reserve\s*$|book\s*now|^[^\p{L}\d]*금\s*액|grand\s*total|t[o0]ta[l1i]|^\s*총\b|결제\s*완료|payment\s*complete|\bpaid\b|카드\s*결제|신용\s*카드|paid\s*by|card\s*payment|amount\s*(due|paid)?|balance|합\s*계|총\s*(액|금액|결제)|결제\s*금액|받을\s*금액|청구\s*금액|合\s*計|お会計|ご請求|総額|รวม(ทั้งสิ้น|เงิน)?|ยอดรวม|ยอดสุทธิ|tổng|montant|summe|totale/iu
 const NOT_TOTAL = /previous\s+(?:credit\s+card\s+)?payments?|already\s+paid|deposit\s+paid|refund|환불|(?<!총\s*)상품\s*금액|(?<![가-힣])(?:판매|정)\s*가(?![가-힣])|배송비|original\s*price|sub\s*total|소계|vat|tax|세액|부가세|change|거스름|잔돈|お釣|ทอน|discount|할인|cash\s*tendered|받은\s*금액/i
 
+/** 카드·은행 결제 줄 ('Westpac 55.75', 'Mastercard 9689 (Chip) $64.00'): 소수점 금액만 (카드 끝자리는 금액이 아니다) */
+const PAY_LINE = /mastercard|\bvisa\b|\bamex\b|american\s*express|eftpos|westpac|commbank|commonwealth|\banz\b|\bnab\b|\basb\b|\bbnz\b|kiwibank|paywave|contactless|apple\s*pay|google\s*pay|\bcredit\b|\bdebit\b/i
+const DECIMAL = /\d\.\d{2}(?!\d)/
 /** 합계 줄의 금액을 찾는다. 없으면 통화 기호가 붙은 가장 큰 금액 */
 export function findTotal(lines: string[]): number | undefined {
-  const totals = lines.filter((l) => TOTAL.test(l) && !NOT_TOTAL.test(l)).map(parseAmount).filter((n): n is number => n !== undefined)
+  const totals = lines.flatMap((l, i) => {
+    if (!TOTAL.test(l) || NOT_TOTAL.test(l)) return []
+    const n = parseAmount(l)
+    if (n !== undefined) return [n]
+    // 'Total' 옆 숫자를 못 읽었으면 바로 아랫줄의 금액 (영수증: Total / Westpac 55.75)
+    const next = lines[i + 1]
+    return next && DECIMAL.test(next) && !TOTAL.test(next) && !NOT_TOTAL.test(next) ? [parseAmount(next)].filter((x): x is number => x !== undefined) : []
+  })
   if (totals.length) return Math.max(...totals)
+  const paid = lines.filter((l) => PAY_LINE.test(l) && DECIMAL.test(l) && !NOT_TOTAL.test(l)).map((l) => parseAmount(l.match(/\d[\d,]*\.\d{2}(?!\d)/g)!.pop()!)).filter((n): n is number => n !== undefined)
+  if (paid.length) return Math.max(...paid)
   const priced = lines.filter((l) => /[฿₩¥€£₫$\\]|\bW(?=\d)|THB|KRW|JPY|USD|EUR|원|円|บาท/.test(l) && !NOT_TOTAL.test(l)).map(parseAmount).filter((n): n is number => n !== undefined)
   return priced.length ? Math.max(...priced) : undefined
 }
@@ -418,10 +441,20 @@ const KINDS: { re: RegExp; cat: Category; exp: ExpenseCategory; costOnly?: boole
   { re: /mart|7-?eleven|family\s?mart|lawson|store|shop|mall|market|duty\s?free|편의점|마트|면세|쇼핑|ドン・キホーテ|コンビニ|ร้านค้า/i, cat: 'shop', exp: 'shop' },
 ]
 
+/**
+ * 가게 계산대 영수증 (호텔 식당·바 영수증 포함): 숙박 예약이 아니라 그 자리에서 쓴 돈이다.
+ * 'Not staying'(투숙객 아님), 테이블·인원·팁, 소계·추가 요금·끝전, 'Risotto × 1' 같은 메뉴 줄
+ */
+const POS = /not\s*staying|\btable\s*[:#]?\s*\d|\bpax\b|\btip\b|sub\s*total|surcharge|rounding|amt\s*due|tax\s*invoice|authori[sz]ation(?:\s*code)?\s*:|\bcovers?\s*:|\bserver\s*:|[\p{L})]\s+[x×]\s*\d\b/iu
+function posReceipt(text: string): boolean {
+  if (/check[\s-]*(?:in|out)|체크\s*(?:인|아웃)|\d+\s*nights?\b|\d\s*박\b|숙박\s*기간/i.test(text)) return false
+  return (text.match(new RegExp(POS.source, 'giu')) ?? []).length >= 2
+}
+
 /** 주소 줄: 이름으로 쓰지 않는다 */
-const ADDRESS = /\d+\s*(번?길|로|가)\b|[가-힣]+(시|구|군)\s+[가-힣]+(구|동|로|길)|\d+[\/-]\d+\s+\w+\s+(rd|road|st|street|ave|soi)\b|\b(rd|road|street|soi|moo)\b.*\d|[都道府県区市]\S*\d+[-−]\d+|丁目/i
+const ADDRESS = /\b(?:NSW|VIC|QLD|TAS|ACT|WA|SA|NT)\s*\d{4}\b|,\s*(?:australia|new\s*zealand)\s*$|^\d+[\d\-–/]*\s+\p{L}[\p{L} .']*\b(?:street|st|avenue|ave|road|rd|lane|ln|drive|dr|parade|pde|highway|hwy|place|pl|terrace|tce|boulevard|blvd|way|crescent|cres|quay)\b\.?$|\d+\s*(번?길|로|가)\b|[가-힣]+(시|구|군)\s+[가-힣]+(구|동|로|길)|\d+[\/-]\d+\s+\w+\s+(rd|road|st|street|ave|soi)\b|\b(rd|road|street|soi|moo)\b.*\d|[都道府県区市]\S*\d+[-−]\d+|丁目/iu
 const HEADER = /^[\s~.\-]*예약이\s*$|확정되었습니다|예약이\s*확정|^(you'?re\s+(all\s+set|going)|booking\s+confirmed|reservation\s+confirmed)|^(다음|next|done|확인)\s*$|^(?:\d{1,2}[.)]\s*)?(예약|구매|결제|주문|booking|reservation|order|purchase|payment)?\s*(확정|확인|완료|안내|내역|confirm(?:ed|ation)?|complete[d]?|receipt|details?)[\s\-—–.]*$|^e-?ticket(\s*receipt)?$|^your\s+(booking|order|receipt)$/i
-const JUNK = /receipt|tax\s*invoice|invoice|confirmation|영수증|매출|전표|\btel\b|phone|전화|사업자|\bvat\b|no\.|\bdate\b|\btime\b|cashier|\bpos\b|\btable\b|\border\b|주문|領収|レシート|ใบเสร็จ|www\.|http|@/i
+const JUNK = /transaction|authori[sz]ation|\babn\b|\bgst\b|card\s*type|served\s*by|operator|\bpax\b|receipt|tax\s*invoice|invoice|confirmation|영수증|매출|전표|\btel\b|phone|전화|사업자|\bvat\b|no\.|\bdate\b|\btime\b|cashier|\bpos\b|\btable\b|\border\b|주문|領収|レシート|ใบเสร็จ|www\.|http|@/i
 
 /** 가게·장소 이름: 위쪽에 있는 가장 큰 글자 줄 중 의미 있는 것 */
 /**
@@ -465,6 +498,8 @@ export function findName(lines: OcrLine[]): string | undefined {
     .map((l) => ({ ...l, text: l.text.replace(/[|_~=*#<>]+/g, ' ').replace(/\s+/g, ' ').trim() }))
       .filter((l) => /[\p{L}\p{N}]/u.test(l.text))
     .filter((l) => !HEADER.test(l.text) && !findCode(l.text) && !ADDRESS.test(l.text) && !/^(체크|check|seat|좌석|객실|room|guest|승객|passenger|pickup|drop)/i.test(l.text) && !GREETING.test(l.text))
+    // 로마자만 있는 줄은 세 글자 넘는 낱말이 있어야 한다 (구분선·로고가 '= Ra', 'Ba eo a EE'로 읽힌 것)
+    .filter((l) => /[^\p{Script=Latin}\P{L}]/u.test(l.text) || /\p{L}{3,}/u.test(l.text))
     .filter((l) => l.text.length >= 2 && l.text.length <= 48 && /\p{L}{2,}/u.test(l.text) && !JUNK.test(l.text) && (l.text.match(/\d/g)?.length ?? 0) <= l.text.length / 3)
   if (!good.length) return undefined
   // 주문 내역: '주문상품 2건' 머리글 바로 아래의 상품 줄 (옵션·수량 줄은 이름이 아니다)
@@ -821,6 +856,7 @@ export function readText(all: OcrLine[], days: string[], tripCurrency: string): 
   const kind = flights.length ? { cat: 'sight' as Category, exp: 'move' as ExpenseCategory, costOnly: true }
     : ride ? { cat: 'move' as Category, exp: 'move' as ExpenseCategory, costOnly: false }
     : tourPage ? { cat: (OUTDOOR.test(text) ? 'nature' : 'sight') as Category, exp: 'play' as ExpenseCategory, costOnly: false }
+    : posReceipt(text) ? KINDS.find((k) => k.exp !== 'stay' && k.re.test(text.replace(/hotel|resort|\binn\b|hostel|호텔|ticket\s*:/gi, ' '))) ?? KINDS.find((k) => k.cat === 'food')
     : KINDS.find((k) => k.re.test(text))
   // 휴대폰 상태 표시줄(시계·배터리)과 브라우저 주소창·메뉴 줄은 내용이 아니다.
   // 맨 위 줄이 시각으로 시작하면 상태 표시줄로 본다 ("3:309 all T EX"처럼 깨져 읽혀도)

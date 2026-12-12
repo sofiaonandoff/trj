@@ -159,5 +159,15 @@ check('점으로 적은 시각은 오전·오후가 있을 때만 (금액 1.20�
 // 와이토모 동굴 예약 확인 (zaui): 인사말이 아니라 'Your booking' 아래 상품, 앞서 낸 카드 결제(NZ$17…)가 아니라 상품 금액
 const wai = readText(["6:25                                2! 56", "waitomo.zaui.net", "Thank you, Hyesoo", "An email has been sent", "to dmi9503@gmail.com", "Booking Details", "Booking Reference #XRSLL2M (0)", "Customer Details", "Lead Customer", "Customer Name: Hyesoo Oh", "Telephone: 1047486966", "Your booking", "Waitomo Glowworm Caves", "Saturday, Dec 5, 2026          NZ$172.96", "5:10 pm", "48% 2 Adults", "Summary", "Subtotal                               NZ$147.83", "GST                                      NZ$22.17", "Previous Credit Card Payments (NZ$17,  MN", "2% Transaction fee                       Nz"].map((text, i) => ({ text, top: i * 40, height: 30 })), ['2026-12-04', '2026-12-05'], 'NZD')
 check('와이토모: Waitomo Glowworm Caves, 12.5 17:10, NZ$172.96 놀거리, XRSLL2M', wai.name === 'Waitomo Glowworm Caves' && wai.date === '2026-12-05' && wai.time === '17:10' && wai.amount === 172.96 && wai.currency === 'NZD' && wai.expenseCategory === 'play' && wai.code === 'XRSLL2M', [wai.name, wai.date, wai.time, wai.amount, wai.expenseCategory, wai.code])
+// 시드니 계산대 영수증 (실제 사진을 읽은 줄): 호텔 식당 영수증은 숙박이 아니라 식비, 'Total' 숫자를 못 읽으면 결제 줄, 맨 '$'는 호주 달러
+{
+  const { readFileSync } = await import('fs')
+  const sd = ['2026-12-11', '2026-12-12', '2026-12-13']
+  const ace = readText(JSON.parse(readFileSync(new URL('./fixtures/ace-receipt.lines.json', import.meta.url), 'utf8')), sd, 'KRW')
+  check('Ace Hotel 식당 영수증: 식비 64 AUD', ace.name === 'Ace Hotel Sydney' && ace.amount === 64 && ace.currency === 'AUD' && ace.expenseCategory === 'food' && ace.date === '2026-12-12', [ace.name, ace.amount, ace.currency, ace.expenseCategory, ace.date])
+  const leura = readText(JSON.parse(readFileSync(new URL('./fixtures/leura-receipt.lines.json', import.meta.url), 'utf8')), sd, 'KRW')
+  check('Leura Thai House: 55.75 AUD (Total 옆 숫자 없음 → Westpac 줄), 주소·구분선은 이름 아님', leura.name === 'Leura Thai House' && leura.amount === 55.75 && leura.currency === 'AUD' && leura.expenseCategory === 'food', [leura.name, leura.amount, leura.currency, leura.expenseCategory])
+  check('카드 끝자리는 금액이 아니다', findTotal(['Mastercard 9689 (Chip)', '$64.00']) === 64)
+}
 console.log(fail ? `${fail}개 실패` : '모두 통과')
 process.exit(fail ? 1 : 0)
