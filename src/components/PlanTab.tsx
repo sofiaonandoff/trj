@@ -303,6 +303,12 @@ export function StayRow({ e, date, next, only, onOpen, tag }: { e: Extract<Entry
   )
 }
 
+/** 검색 결과와 가장 가까운 여행 도시 (뉴질랜드·시드니 여행에서 시드니 해변은 '시드니에서 11km') */
+function nearestLeg(trip: Trip, leg: { city: string; lat?: number; lng?: number }, p: { lat: number; lng: number }) {
+  const cands = [leg, ...(trip.legs ?? [])].filter((l): l is typeof l & { lat: number; lng: number } => l.lat != null && l.lng != null)
+  return cands.reduce((best, l) => (km(l, p) < km(best, p) ? l : best), cands[0] ?? leg)
+}
+
 /* ── 장소 추가 ── */
 type AddMode = 'search' | 'ai' | 'ai-auto' | 'pick'
 
@@ -335,7 +341,7 @@ function AddPlaceSheet({ open, initial, onClose, trip, di }: { open: boolean; in
     if (q.trim().length < 2) { setResults(undefined); return }
     const ac = new AbortController()
     const id = setTimeout(() => {
-      searchPlaces(q, leg, ac.signal).then((r) => {
+      searchPlaces(q, leg, ac.signal, trip.legs ?? []).then((r) => {
         setResults(r); setError('')
         // 지도에 한국어(영어) 이름이 없는 곳은 화면 언어 이름을 받아 바꿔 보여 준다
         localizeResults(r, leg.city).then((l) => { if (!ac.signal.aborted && l !== r) setResults(l) })
@@ -343,7 +349,7 @@ function AddPlaceSheet({ open, initial, onClose, trip, di }: { open: boolean; in
         .catch((e) => { if (e.name !== 'AbortError') setError(tr('검색하지 못했습니다. 연결을 확인한 뒤 다시 입력하세요')) })
     }, 500)
     return () => { clearTimeout(id); ac.abort() }
-  }, [q, leg.lat, leg.lng])
+  }, [q, leg.lat, leg.lng, trip.legs?.length])
 
   const add = (place: Place) => {
     mutate(trip.id, (t) => {
@@ -424,7 +430,7 @@ function AddPlaceSheet({ open, initial, onClose, trip, di }: { open: boolean; in
                 }}>
                   <MapPin size={18} className="mute" />
                   {/* 이름이 같은 곳(시드니의 Shelly Beach 두 곳 등)을 가를 수 있게 동네와 거리를 함께 */}
-                  <span className="grow"><b>{r.name}</b><small>{[r.local, r.detail, !r.airport && distLabel(km(leg, r)) && tr('{0}에서 {1}', leg.city, distLabel(km(leg, r)))].filter(Boolean).join(' · ')}</small></span>
+                  <span className="grow"><b>{r.name}</b><small>{[r.local, r.detail, !r.airport && (() => { const o = nearestLeg(trip, leg, r); return distLabel(km(o, r)) && tr('{0}에서 {1}', o.city, distLabel(km(o, r))) })()].filter(Boolean).join(' · ')}</small></span>
                   <Plus size={18} className="mute" />
                 </button>
               ))}
@@ -452,7 +458,7 @@ function EditPlaceSheet({ trip, di, id, onClose, onMakeStay }: { trip: Trip; di:
     if (q.trim().length < 2) { setResults(undefined); return }
     const ac = new AbortController()
     const near = legOf(trip, trip.days[moveTo]?.date ?? trip.start)
-    const t = setTimeout(() => { searchPlaces(q, near, ac.signal).then((x) => setResults(x.filter((y) => !y.airport).slice(0, 6))).catch(() => {}) }, 450)
+    const t = setTimeout(() => { searchPlaces(q, near, ac.signal, trip.legs ?? []).then((x) => setResults(x.filter((y) => !y.airport).slice(0, 6))).catch(() => {}) }, 450)
     return () => { clearTimeout(t); ac.abort() }
   }, [q]) // eslint-disable-line react-hooks/exhaustive-deps
   // 전체 예약 비용: 예산의 지출과 묶인다
@@ -476,7 +482,7 @@ function EditPlaceSheet({ trip, di, id, onClose, onMakeStay }: { trip: Trip; di:
       const a = d.address.trim()
       let hit: GeoResult | undefined
       for (const query of [...new Set([a, a.replace(/^\s*\d+[\w/-]*\s+/, '')])]) {
-        const hits = (await searchPlaces(query, near).catch(() => [])).filter((x) => !x.airport)
+        const hits = (await searchPlaces(query, near, undefined, trip.legs ?? []).catch(() => [])).filter((x) => !x.airport)
         hit = /,/.test(query) ? hits[0] : hits.find((x) => km(near, x) <= 150)
         if (hit) break
       }

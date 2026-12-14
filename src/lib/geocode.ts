@@ -95,18 +95,40 @@ const samePlace = (a: GeoResult, b: GeoResult) => Math.abs(a.lat - b.lat) < 0.00
  * 장소 검색: Nominatim(정확한 이름, 한국어 이름)과 Photon(쓰는 중인 낱말, 오타)을 함께 묻고 합친다.
  * 한글로 찾았는데 아무것도 없으면 ('셸리 비치') 영어로 옮겨 한 번 더 찾는다.
  */
-export async function searchPlaces(q: string, near?: { lat: number; lng: number }, signal?: AbortSignal): Promise<GeoResult[]> {
-  const [a, b] = await Promise.allSettled([searchNominatim(q, near, signal), searchPhoton(q, near, signal)])
+type Anchor = { lat: number; lng: number }
+const kmBetween = (a: Anchor, b: Anchor) => {
+  const r = Math.PI / 180, x = (b.lng - a.lng) * r * Math.cos(((a.lat + b.lat) / 2) * r), y = (b.lat - a.lat) * r
+  return Math.hypot(x, y) * 6371
+}
+
+/**
+ * others: 여러 나라·도시를 도는 여행의 다른 구간들 (뉴질랜드 + 시드니).
+ * 지금 날짜의 구간(near)만 보면 같은 이름이 많은 쪽(뉴질랜드의 Shelly Beach들)이 결과를 다 채워서,
+ * 다른 구간 근처도 함께 찾아 섞는다. 순서: 지금 구간 근처 → 다른 구간 근처 → 그 밖
+ */
+export async function searchPlaces(q: string, near?: Anchor, signal?: AbortSignal, others: Anchor[] = []): Promise<GeoResult[]> {
+  const far = near ? others.filter((o, i) => kmBetween(o, near) > 150 && others.findIndex((x) => kmBetween(x, o) < 150) === i).slice(0, 3) : []
+  const runs = [searchNominatim(q, near, signal), searchPhoton(q, near, signal), ...far.flatMap((o) => [searchNominatim(q, o, signal), searchPhoton(q, o, signal)])]
+  const got = await Promise.allSettled(runs)
+  const [a, b] = got
   if (a.status === 'rejected' && (a.reason as Error)?.name === 'AbortError') throw a.reason
-  const first = a.status === 'fulfilled' ? a.value : []
-  const extra = (b.status === 'fulfilled' ? b.value : []).filter((p) => !first.some((f) => samePlace(f, p)))
-  const all = [...first, ...extra].slice(0, 10)
+  const merged: GeoResult[] = []
+  for (const r of got) if (r.status === 'fulfilled') for (const p of r.value) if (!merged.some((m) => samePlace(m, p))) merged.push(p)
+  const anchors = near ? [near, ...far] : []
+  const rank = (p: GeoResult) => { if (p.airport) return -1; const i = anchors.findIndex((x) => kmBetween(x, p) < 150); return i < 0 ? anchors.length : i }
+  // 지금 구간 근처 다섯 곳 → 다른 구간마다 세 곳 → 나머지 (다른 도시 결과가 스크롤 아래로 묻히지 않게)
+  const order = (): GeoResult[] => {
+    const groups = anchors.map((_, k) => merged.filter((p) => rank(p) === k))
+    const head = [...merged.filter((p) => rank(p) < 0), ...groups[0].slice(0, 5), ...groups.slice(1).flatMap((g) => g.slice(0, 3))]
+    return [...head, ...merged.filter((p) => !head.includes(p))]
+  }
+  const all = (anchors.length > 1 ? order() : merged).slice(0, anchors.length > 1 ? 12 : 10)
   if (!all.length && a.status === 'rejected' && b.status !== 'fulfilled') throw a.reason
   if (all.length || !/[가-힣]/.test(q)) return all
   // 한글 이름으로는 지도에 없는 외국 장소: 영어로 옮겨 다시 찾는다
   const { translateTexts } = await import('./translate')
   const [en] = await translateTexts([q], 'en').catch(() => [q])
-  return en && en !== q && !/[가-힣]/.test(en) ? searchPlaces(en, near, signal) : all
+  return en && en !== q && !/[가-힣]/.test(en) ? searchPlaces(en, near, signal, others) : all
 }
 
 async function searchNominatim(q: string, near?: { lat: number; lng: number }, signal?: AbortSignal): Promise<GeoResult[]> {
