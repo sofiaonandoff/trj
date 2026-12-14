@@ -19,7 +19,7 @@ import { useStore } from '../store'
 import type { Trip } from '../types'
 import type { MapPoint } from './MapView'
 import { FlightRow, Hop, StayRow } from './PlanTab'
-import { Avatars, LangButton, Logo, go, toast } from './ui'
+import { Avatars, LangButton, Logo, go, toast, useCenterSelected } from './ui'
 
 const MapView = lazy(() => import('./MapView'))
 const maps = (q: string, ll?: { lat: number; lng: number }) =>
@@ -163,11 +163,13 @@ function Day({ trip, idx, setIdx }: { trip: Trip; idx: number; setIdx: (i: numbe
   // 이동 시간·거리는 도로 길찾기로 (받아 둔 것이 없을 때만 묻는다)
   useEffect(() => { ensureSegments(route); routes?.forEach((r) => ensureSegments(r.segs)) }, [route, routes])
 
+  const daysRef = useCenterSelected(di, trip.days.length)
+
   return (
     <>
-      <div className="days" role="tablist" aria-label={tr('날짜')}>
+      <div className="days" role="tablist" aria-label={tr('날짜')} ref={daysRef}>
         {trip.days.map((d, i) => (
-          <button key={d.date} role="tab" className="day-chip" aria-selected={i === di} onClick={(e) => { setIdx(i); e.currentTarget.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' }) }}>
+          <button key={d.date} role="tab" className="day-chip" aria-selected={i === di} onClick={() => { setIdx(i) }}>
             <b>{i + 1}</b><small>{md(d.date)} {weekday(d.date)}</small>
           </button>
         ))}

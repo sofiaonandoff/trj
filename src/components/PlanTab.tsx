@@ -22,7 +22,7 @@ import PhotoImport from './PhotoImport'
 import StaySheet, { type StayDraft } from './StaySheet'
 import { DEFAULT_IN, DEFAULT_OUT, dayLine, groupRoutes, hopFrom, nextStops, nightStay, routeSegments, type Entry, type LL } from '../lib/dayline'
 import { ensureSegments, hop, hopLabel, hopMin, useRoutes } from '../lib/route'
-import { Sheet, toast } from './ui'
+import { Sheet, toast, useCenterSelected } from './ui'
 
 const MapView = lazy(() => import('./MapView'))
 const CATS = Object.keys(CATEGORY) as Category[]
@@ -93,11 +93,13 @@ export default function PlanTab({ trip }: { trip: Trip }) {
   useRoutes()
   const dayDist = items.slice(1).reduce((s, p, i) => s + hop(items[i], p).km, 0)
 
+  const daysRef = useCenterSelected(di, trip.days.length)
+
   return (
     <>
-      <div className="days" role="tablist" aria-label={tr('날짜')}>
+      <div className="days" role="tablist" aria-label={tr('날짜')} ref={daysRef}>
         {trip.days.map((d, i) => (
-          <button key={d.date} role="tab" className="day-chip" aria-selected={i === di} onClick={(e) => { setIdx(i); haptic(); e.currentTarget.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' }) }}>
+          <button key={d.date} role="tab" className="day-chip" aria-selected={i === di} onClick={() => { setIdx(i); haptic() }}>
             <b>{i + 1}</b><small>{md(d.date)} {weekday(d.date)}</small>
           </button>
         ))}

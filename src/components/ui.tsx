@@ -2,7 +2,7 @@ import { lang, setLang, tr } from '../i18n'
 import { applyUpdate, useUpdateState } from '../lib/appUpdate'
 import { AnimatePresence, motion, useDragControls } from 'framer-motion'
 import { X } from 'lucide-react'
-import { useEffect, useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useRef, useSyncExternalStore, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { BRAND, LOGO } from '../brand'
 import type { Member, Trip } from '../types'
@@ -151,4 +151,22 @@ export function Logo({ height = 28, title = BRAND.full }: { height?: number; tit
       <path d={LOGO.d} fill="currentColor" />
     </svg>
   )
+}
+
+/**
+ * 가로로 넘기는 날짜 띠: 고른 날짜(aria-selected)가 늘 띠 가운데에 보이게 한다.
+ * 처음 열 때(오늘 날짜로 시작)는 바로, 그 뒤로 날짜가 바뀌면 부드럽게. 화면 전체는 위아래로 움직이지 않는다.
+ */
+export function useCenterSelected(selected: number, count: number) {
+  const ref = useRef<HTMLDivElement>(null)
+  const first = useRef(true)
+  useEffect(() => {
+    const strip = ref.current
+    const chip = strip?.querySelector<HTMLElement>('[aria-selected="true"]')
+    if (!strip || !chip) return
+    const left = chip.getBoundingClientRect().left - strip.getBoundingClientRect().left + strip.scrollLeft - (strip.clientWidth - chip.offsetWidth) / 2
+    strip.scrollTo({ left: Math.max(0, left), behavior: first.current ? 'instant' : 'smooth' })
+    first.current = false
+  }, [selected, count])
+  return ref
 }
