@@ -169,5 +169,15 @@ check('와이토모: Waitomo Glowworm Caves, 12.5 17:10, NZ$172.96 놀거리, XR
   check('Leura Thai House: 55.75 AUD (Total 옆 숫자 없음 → Westpac 줄), 주소·구분선은 이름 아님', leura.name === 'Leura Thai House' && leura.amount === 55.75 && leura.currency === 'AUD' && leura.expenseCategory === 'food', [leura.name, leura.amount, leura.currency, leura.expenseCategory])
   check('카드 끝자리는 금액이 아니다', findTotal(['Mastercard 9689 (Chip)', '$64.00']) === 64)
 }
+// 콘깬 호텔 예약 (젠호텔스 화면·확약서 메일): '10 2월 2027'(일 월 연도), 두 줄로 꺾인 호텔 이름, 'zenhotels.com'은 이름 아님, '예약 no.'
+{
+  const { readFileSync } = await import('fs')
+  const kd = ['2027-02-08', '2027-02-09', '2027-02-10', '2027-02-11', '2027-02-12']
+  for (const f of ['heritage-gmail', 'heritage-zenhotels']) {
+    const r = readText(JSON.parse(readFileSync(new URL(`./fixtures/${f}.lines.json`, import.meta.url), 'utf8')), kd, 'THB')
+    check(`${f}: 숙소 2/10 14:00 – 2/12 12:00`, r.name === 'The Heritage Grand Khon Kaen Hotel' && r.code === '755795678' && r.stay?.checkIn === '2027-02-10' && r.stay?.checkOut === '2027-02-12' && r.stay?.inTime === '14:00' && r.stay?.outTime === '12:00' && !r.stay?.city, [r.name, r.code, r.stay])
+  }
+  check('일 월 연도', JSON.stringify(findDates('수, 10 2월 2027 시작일: 14:00 / 122월2027, 금', 2027)) === '["2027-02-10","2027-02-12"]', findDates('수, 10 2월 2027 / 122월2027', 2027))
+}
 console.log(fail ? `${fail}개 실패` : '모두 통과')
 process.exit(fail ? 1 : 0)

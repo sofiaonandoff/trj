@@ -81,9 +81,12 @@ export function findStayDates(text: string, days: string[]): Reading['stay'] {
   const both = lines.findIndex((l) => IN.test(l) && OUT.test(l))
   if (both >= 0) {
     const after = lines.slice(both + 1, both + 5)
-    const dateRow = after.map((l) => columns(l).map((c) => findDates(c, year)[0])).find((cs) => cs.filter(Boolean).length >= 1)
+    // 칸마다 날짜 (한 칸에 두 날짜가 붙어 읽혔으면 그 칸의 날짜를 모두)
+    const dateRow = after.map((l) => columns(l).flatMap((c) => { const d = findDates(c, year); return d.length === 2 && d[1] > d[0] ? d : d.slice(0, 1) })).find((cs) => cs.filter(Boolean).length >= 1)
     const ds = dateRow?.filter(Boolean) as string[] | undefined
-    const timeRow = after.map(columns).find((cs) => cs.length >= 2 && cs.every((c) => /\d\s*[:.]\s*\d\d/.test(c)))
+    // 시각: 아래 줄의 시각 두 칸, 없으면 머리글 줄 자체 ('체크인 시작 시간: 14:00   체크아웃 시간: 12:00')
+    const own = [...lines[both].matchAll(/(\d{1,2})\s*[:.]\s*(\d\d)/g)].map((m) => m[0])
+    const timeRow = after.map(columns).find((cs) => cs.length >= 2 && cs.every((c) => /\d\s*[:.]\s*\d\d/.test(c))) ?? (own.length === 2 ? own : undefined)
     if (ds?.length) {
       return {
         checkIn: ds[0], checkOut: ds[1],
@@ -183,7 +186,7 @@ export function findStayInfo(lines: string[]): { name?: string; city?: string; a
     const sentence = /[.!?]$|\b(you|your|will|the next|in the|we)\b/i.test(nm) || nm.split(' ').length > 7
     if (nm.length >= 4 && nm.length <= 60 && !sentence && /\p{L}{3,}/u.test(nm)) out.name = nm
     const nx = tidy(lines[di + 1] ?? '')
-    if (/^[\p{Lu}가-힣][\p{L} .'-]{1,30}$/u.test(nx) && nx.split(' ').length <= 3 && !skip.test(nx) && !/room|night|guest|adult|박|객실/i.test(nx)) out.city = nx
+    if (/^[\p{Lu}가-힣][\p{L} .'-]{1,30}$/u.test(nx) && nx.split(' ').length <= 3 && !skip.test(nx) && !/room|night|guest|adult|박|객실|규정|정책|정보|요금|취소|결제|policy|cancel|payment|price/i.test(nx)) out.city = nx
   }
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i].trim()
@@ -269,6 +272,8 @@ export function findDates(text: string, year: number): string[] {
     push(+m[3], +m[2], +m[1]); push(+m[3], +m[1], +m[2])
   }
   for (const m of t.matchAll(/(\d{1,2})\s*월\s*(\d{1,2})\s*일/g)) push(year, +m[1], +m[2], true)
+  // 일 월 연도 (부킹닷컴·젠호텔스 한국어 화면): '수, 10 2월 2027', 띄어쓰기를 못 읽은 '122월2027'(12일 2월)
+  for (const m of t.matchAll(/(?<![\d.])(\d{1,2})\s*(\d{1,2})\s*월\s*,?\s*(\d{4})(?!\s*년)/g)) if (+m[2] >= 1 && +m[2] <= 12) push(+m[3], +m[2], +m[1])
   const month = (w: string) => MONTHS[w.toLowerCase().slice(0, 4)] ?? MONTHS[w.toLowerCase().slice(0, 3)]
   for (const m of t.matchAll(/\b(\d{1,2})(?:st|nd|rd|th)?\s*([A-Za-z]{3,9})\.?,?\s*(\d{4})?/g)) { const mo = month(m[2]); if (mo) push(m[3] ? +m[3] : year, mo, +m[1], !m[3]) }
   for (const m of t.matchAll(/\b([A-Za-z]{3,9})\.?\s*(\d{1,2})(?:st|nd|rd|th)?\b(?!\s*[:.]\s*\d\d),?\s*(\d{4})?/g)) { const mo = month(m[1]); if (mo) push(m[3] ? +m[3] : year, mo, +m[2], !m[3]) }
@@ -347,7 +352,7 @@ export function findTime(text: string): string | undefined {
 
 /** 예약번호·확인번호·주문번호 (JOMO parse.ts에서 가져와 넓힘) */
 export function findCode(text: string): string | undefined {
-  const label = /(?<![A-Za-z])reference(?=\s*[:：])|예약\s*번호|확인\s*번호|예약\s*코드|승인\s*번호|주문\s*번호|예매\s*번호|booking\s*(?:reference|ref\.?|number|no\.?|id|code)|confirmation\s*(?:number|no\.?|code|#)|reservation\s*(?:number|no\.?|code|id)|record\s*locator|PNR|order\s*(?:number|no\.?|id|#)|(?<![A-Za-z])ID(?=\s*[:：#]\s*\d{6})|itinerary\s*(?:number|no\.?)|予約番号|受付番号/
+  const label = /(?<![A-Za-z])reference(?=\s*[:：])|예약\s*(?:no\.?|#)(?=\s*\d)|예약(?=\s+\d{6,}\b)|예약\s*번호|확인\s*번호|예약\s*코드|승인\s*번호|주문\s*번호|예매\s*번호|booking\s*(?:reference|ref\.?|number|no\.?|id|code)|confirmation\s*(?:number|no\.?|code|#)|reservation\s*(?:number|no\.?|code|id)|record\s*locator|PNR|order\s*(?:number|no\.?|id|#)|(?<![A-Za-z])ID(?=\s*[:：#]\s*\d{6})|itinerary\s*(?:number|no\.?)|予約番号|受付番号/
   const re = new RegExp(`(${label.source})(\\s*[:：#.]?\\s*)([A-Z0-9][A-Z0-9-]{3,24})`, 'gi')
   for (const m of text.matchAll(re)) {
     const [, name, sep, v] = m
@@ -877,7 +882,17 @@ export function readText(all: OcrLine[], days: string[], tripCurrency: string): 
   const info = kind?.cat === 'stay' ? findStayInfo(body.map((l) => l.text)) : {}
   if (kind?.cat === 'stay') { const p = findStayInfo(promo); info.city ??= p.city; info.room ??= p.room }
   // 숙소 이름: 화면에 숙소 이름이 없는 예약 확인 화면(아고다 등)이면 머리말 대신 'Sydney 숙소'처럼 도시로
-  const hotelLine = body.map((l) => l.text).find((t) => /hotel|resort|\binn\b|suites?\b|hostel|apartments?\b|호텔|리조트|ホテル/i.test(t) && !/hotels?\s+in\b|book another|호텔\s*더/i.test(t) && t.length <= 48)
+  const hotelLine = (() => {
+    const texts = body.map((l) => l.text)
+    // 'zenhotels.com'처럼 웹 주소 안의 hotel은 숙소 이름이 아니다. 사진 옆 찌꺼기 칸('Hotel      TAS  i')은 뗀다
+    const i = texts.findIndex((t) => /\bhotels?\b|resort|\binn\b|suites?\b|hostel|apartments?\b|호텔|리조트|ホテル/i.test(t.replace(/\S+\.(?:com|net|kr|co|io)\b\S*/gi, ' ')) && !/hotels?\s+in\b|book another|호텔\s*더/i.test(t) && t.split(/\s{3,}/)[0].length <= 48)
+    if (i < 0) return undefined
+    const first = texts[i].split(/\s{3,}/).find((c) => /\bhotels?\b|resort|\binn\b|suites?\b|hostel|apartments?\b|호텔|리조트|ホテル/i.test(c)) ?? texts[i]
+    // 큰 제목이 두 줄로 꺾인 것: 'The Heritage Grand' / 'Khon Kaen Hotel'
+    const prev = (texts[i - 1] ?? '').trim()
+    const wrapped = /^(?:The\s+)?[A-Z][\p{L}'&.-]*(?:\s+[A-Z][\p{L}'&.-]*){0,4}$/u.test(prev) && !/confirm|booking|reservation|details?|thank|receipt|hotels?\b|예약/i.test(prev) && !/^the\b/i.test(first.trim())
+    return (wrapped ? `${prev} ${first.trim()}` : first).trim()
+  })()
   // 숙소 앱 상세 화면의 맨 위 제목 줄 ('< ⌂ 아사이 방콕 차이나타운 ⇪ 🔖'): 아이콘 찌꺼기 사이의 가장 긴 글자 덩어리
   const titleName = (() => {
     if (kind?.cat !== 'stay') return undefined
