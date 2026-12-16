@@ -126,7 +126,7 @@ export function CoEdit({ trip }: { trip: Trip }) {
   }
   const invite = () => run(async () => {
     const to = email.trim()
-    const { notified } = await inviteByEmail(fileId, to, tr('{0} 일정을 함께 짜요. 아래 링크를 열고 이 메일을 받은 Google 계정으로 로그인하세요.\n{1}', trip.title, link))
+    const { notified } = await inviteByEmail(fileId, to, tr('{0} 일정을 trj에서 함께해요! 아래 링크를 열고 이 메일을 받은 Google 계정으로 로그인하세요.\n{1}', trip.title, link))
     const who = trip.members.find((m) => m.email?.toLowerCase() === to.toLowerCase())?.name ?? to.split('@')[0]
     setSent((s) => [...s.filter((x) => x.email !== to), { name: who, email: to, notified }])
     toast(tr('편집 권한을 줬습니다. 초대장을 보내세요')); setEmail(''); setEditors(await listEditors(fileId))
@@ -170,7 +170,7 @@ export function JoinPage({ fileId, title }: { fileId: string; title?: string }) 
   const [error, setError] = useState('')
   const [account, setAccount] = useState<string | null>(null)
   // 링크로 참여 요청을 보낸 상태: 주인 앱이 공유하면 'shared'
-  const [join, setJoin] = useState<{ status: 'pending' | 'shared'; email?: string }>()
+  const [join, setJoin] = useState<{ status: 'pending' | 'shared' | 'denied'; email?: string }>()
   const app = inAppName()
   // 카카오톡 등 앱 안 브라우저: 한 번은 바로 기본 브라우저로 넘긴다 (안 넘어가면 아래 안내)
   useEffect(() => {
@@ -201,7 +201,7 @@ export function JoinPage({ fileId, title }: { fileId: string; title?: string }) 
   useEffect(() => {
     if (join?.status !== 'pending') return
     const id = setInterval(() => {
-      void requestJoin(fileId).then((j) => { if (j.status === 'shared') { setJoin(j); void open() } }).catch(() => undefined)
+      void requestJoin(fileId).then((j) => { if (j.status !== 'pending') setJoin(j); if (j.status === 'shared') void open() }).catch(() => undefined)
     }, 20_000)
     return () => clearInterval(id)
   }, [join?.status]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -240,14 +240,15 @@ export function JoinPage({ fileId, title }: { fileId: string; title?: string }) 
         {join?.status === 'pending' && (
           <div className="panel" style={{ margin: 0 }} role="status">
             <h2>{tr('참여 요청을 보냈습니다')}</h2>
-            <p className="hint" style={{ marginTop: 0 }}>{tr('{0} 계정으로 요청했습니다. 여행 주인이 TRJ를 열면 자동으로 편집 권한이 생깁니다. 이 화면을 열어 두면 그때 바로 열리고, 나중에 이 링크를 다시 열어도 됩니다.', join.email ?? '')}</p>
+            <p className="hint" style={{ marginTop: 0 }}>{tr('{0} 계정으로 요청했습니다. 여행 주인의 TRJ에 요청이 뜨고, 주인이 허용하면 편집 권한이 생깁니다. 이 화면을 열어 두면 허용되는 대로 바로 열리고, 나중에 이 링크를 다시 열어도 됩니다.', join.email ?? '')}</p>
           </div>
         )}
+        {join?.status === 'denied' && <p className="parsed miss">{tr('여행 주인이 {0} 계정의 참여 요청을 거절했습니다. 다른 계정이 초대받았다면 그 계정으로 여세요.', join.email ?? '')}</p>}
         {account !== null && !join && (
           <div className="panel" style={{ margin: 0 }}>
             <h2>{tr('여행 파일이 보이지 않았나요')}</h2>
             <p className="hint" style={{ marginTop: 0 }}>
-              {account ? tr('지금 연결된 계정은 {0} 입니다. ', account) : ''}{tr('이 계정은 아직 초대되지 않았습니다. 이 계정으로 참여를 요청하면, 여행 주인이 TRJ를 열 때 자동으로 편집 권한이 생기고 동행으로 등록됩니다.')}
+              {account ? tr('지금 연결된 계정은 {0} 입니다. ', account) : ''}{tr('이 계정은 아직 초대되지 않았습니다. 이 계정으로 참여를 요청하면 여행 주인의 TRJ에 요청이 뜨고, 주인이 허용하면 편집 권한이 생기고 동행으로 등록됩니다.')}
             </p>
             <div className="stack" style={{ marginTop: 12, gap: 8 }}>
               <button className="btn btn-primary" disabled={busy} onClick={ask}>{tr('이 계정으로 참여 요청')}</button>

@@ -139,7 +139,7 @@ export default function NewTrip() {
         const sent: Invitee[] = []
         for (const p of invites) {
           try {
-            const { notified } = await inviteByEmail(fileId, p.email!, tr('{0} 일정을 함께 짜요. 아래 링크를 열고 이 메일을 받은 Google 계정으로 로그인하세요.\n{1}', trip.title, joinLink(fileId, trip.title)))
+            const { notified } = await inviteByEmail(fileId, p.email!, tr('{0} 일정을 trj에서 함께해요! 아래 링크를 열고 이 메일을 받은 Google 계정으로 로그인하세요.\n{1}', trip.title, joinLink(fileId, trip.title)))
             sent.push({ name: p.name, email: p.email!, notified })
           } catch { /* 한 사람이 실패해도 나머지는 계속한다 */ }
         }

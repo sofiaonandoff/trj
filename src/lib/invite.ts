@@ -9,7 +9,7 @@ export interface Invitee { name: string; email: string; notified?: boolean }
 export function inviteText(title: string, link: string, to?: string) {
   const subject = tr('[trj] {0} 함께 편집 초대', title)
   const body = [
-    tr('{0} 일정을 trj에서 함께 짜요.', title),
+    tr('{0} 일정을 trj에서 함께해요!', title),
     '',
     tr('▶ 아래 링크를 누르면 바로 열립니다'),
     link,

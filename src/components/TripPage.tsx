@@ -7,7 +7,7 @@ import { onAnnounced, takeAnnounced, type Invitee } from '../lib/invite'
 import { shareLink } from '../lib/share'
 import WidgetSheet from './WidgetSheet'
 import { NoViewServer, createViewLink, onViewLinks, removeViewLink, savedViewLink, shortViewLink } from '../lib/viewLink'
-import { driveConfigured, reconnectDrive, reopenWithAccount, startViewLink, stopViewLink, useDriveStatus, viewLink } from '../lib/drive'
+import { approveJoin, denyJoin, driveConfigured, processJoins, reconnectDrive, reopenWithAccount, startViewLink, stopViewLink, useDriveStatus, useJoinRequests, viewLink, type JoinRequest } from '../lib/drive'
 import { diffDays, download, fmtRange, haptic, today } from '../lib/util'
 import { useStore } from '../store'
 import type { Trip } from '../types'
@@ -101,6 +101,8 @@ export default function TripPage({ id }: { id: string }) {
           }}>{reopening ? tr('받는 중') : tr('최신 내용 받기')}</button>
         </div>
       )}
+
+      {trip.drive?.role === 'owner' && <JoinRequests tripId={trip.id} />}
 
       <main className="trip-main">
         {tab === 'plan' && <PlanTab trip={trip} />}
@@ -212,5 +214,45 @@ function ViewLink({ trip }: { trip: Trip }) {
       {url && <button className="btn btn-quiet btn-block" style={{ marginTop: 8 }} disabled={busy} onClick={openWidget}><Smartphone size={16} />{tr('홈 화면 위젯 만들기')}</button>}
       {saved && <WidgetSheet open={widget} onClose={() => setWidget(false)} viewId={saved.id} />}
     </section>
+  )
+}
+
+/**
+ * 링크로 받은 초대의 참여 요청: 주인이 허용하면 그 이메일로 편집 권한을 주고 동행에 넣는다.
+ * Google 연결이 끊겼으면 누가 요청했는지는 모르고 개수만 안다 → 연결하면 보인다
+ */
+function JoinRequests({ tripId }: { tripId: string }) {
+  const join = useJoinRequests(tripId)
+  const [busy, setBusy] = useState<string>()
+  if (!join?.count) return null
+  const act = (q: JoinRequest, ok: boolean) => async () => {
+    setBusy(q.email)
+    try {
+      if (ok) { await approveJoin(tripId, q); toast(tr('{0} 님을 동행으로 넣고 편집 권한을 줬습니다', q.name || q.email)) }
+      else { await denyJoin(tripId, q); toast(tr('참여 요청을 거절했습니다')) }
+    } catch (e) { toast((e as Error).message) } finally { setBusy(undefined) }
+  }
+  if (!join.requests) {
+    return (
+      <div className="access-bar" role="status">
+        <p>{tr('링크로 참여 요청이 {0}건 왔습니다. Google에 연결하면 누가 요청했는지 보고 허용할 수 있습니다.', join.count)}</p>
+        <button className="btn btn-primary" disabled={Boolean(busy)} onClick={async () => {
+          setBusy('*'); try { await reconnectDrive(); await processJoins() } catch (e) { toast((e as Error).message) } finally { setBusy(undefined) }
+        }}>{busy ? tr('여는 중') : tr('요청 확인하기')}</button>
+      </div>
+    )
+  }
+  return (
+    <>
+      {join.requests.map((q) => (
+        <div key={q.email} className="access-bar" role="status">
+          <p>{tr('{0} 님이 참여를 요청했습니다', q.name || q.email.split('@')[0])}<br /><small>{q.email}</small></p>
+          <span style={{ display: 'flex', gap: 8 }}>
+            <button className="btn btn-ghost" disabled={busy === q.email} onClick={act(q, false)}>{tr('거절')}</button>
+            <button className="btn btn-primary" disabled={busy === q.email} onClick={act(q, true)}>{busy === q.email ? tr('처리 중') : tr('허용')}</button>
+          </span>
+        </div>
+      ))}
+    </>
   )
 }

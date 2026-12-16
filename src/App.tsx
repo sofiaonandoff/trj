@@ -19,7 +19,7 @@ export default function App() {
 
   useEffect(() => {
     // 링크로 초대한 동행이 들어오면 알린다
-    setJoinNotifier((names, title) => toast(tr('{0} 님이 링크로 「{1}」에 들어왔습니다', names.join(', '), title)))
+    setJoinNotifier((names, title) => toast(tr('{0} 님이 「{1}」 참여를 요청했어요. 여행 화면에서 허용하세요', names.join(', '), title)))
     initDrive(); initViewSync(); initTripTranslations()
   }, [])
 

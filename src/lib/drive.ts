@@ -132,14 +132,14 @@ async function api(url: string, init: RequestInit = {}): Promise<Response> {
 let joinTimer: ReturnType<typeof setInterval> | undefined
 function watchJoins() {
   if (joinTimer || typeof window === 'undefined') return
-  joinTimer = setInterval(() => { if (document.visibilityState === 'visible' && tokenValid()) void processJoins() }, 60_000)
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && tokenValid()) void processJoins() })
+  joinTimer = setInterval(() => { if (document.visibilityState === 'visible') void processJoins() }, 60_000)
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void processJoins() })
 }
 
 export function initDrive() {
   if (!CLIENT_ID || !getMeta().connected) return
   watchJoins()
-  if (!tokenValid()) return setStatus({ kind: 'reconnect', pending: pendingCount() })
+  if (!tokenValid()) { void processJoins(); return setStatus({ kind: 'reconnect', pending: pendingCount() }) }
   setStatus({ kind: 'idle', lastSync: getMeta().lastSync })
   // 기억해 둔 토큰이 아직 쓸 만하면 열자마자 동행의 변경을 받는다
   void syncNow({ pull: true }).then(() => Promise.all([reattachQuiet(), processJoins()])).catch(() => undefined)
@@ -604,11 +604,11 @@ const joinApi = async (body: object) => {
 }
 
 /** 초대받는 사람: 지금 Google 계정으로 참여를 청한다 (서버가 Google에 물어 이메일을 확인). 'shared'면 주인이 공유를 마친 것 */
-export async function requestJoin(fileId: string): Promise<{ status: 'pending' | 'shared'; email?: string }> {
+export async function requestJoin(fileId: string): Promise<{ status: 'pending' | 'shared' | 'denied'; email?: string }> {
   if (!tokenValid()) await requestToken()
   const r = await joinApi({ fileId })
   if (!r.ok) throw new Error(r.status === 429 ? tr('참여 요청이 너무 많습니다. 여행 주인에게 이메일로 초대해 달라고 하세요') : tr('참여 요청을 보내지 못했습니다. 잠시 뒤 다시 해 보세요'))
-  return { status: r.json.status === 'shared' ? 'shared' : 'pending', email: r.json.email as string | undefined }
+  return { status: r.json.status === 'shared' || r.json.status === 'denied' ? r.json.status : 'pending', email: r.json.email as string | undefined }
 }
 
 /**
@@ -629,41 +629,77 @@ async function shareMissing(tripId: string, fileId: string) {
   for (const e of want.filter((x) => !have.has(x))) await inviteByEmail(fileId, e, '').catch(() => undefined)
 }
 
-type JoinNote = (names: string[], tripTitle: string) => void
-let onJoined: JoinNote | undefined
-/** 링크로 동행이 들어왔을 때 화면에 알릴 함수 (App에서 토스트로) */
-export const setJoinNotifier = (f: JoinNote) => { onJoined = f }
+/* 링크 참여 요청: 주인이 '허용'을 눌러야 공유한다. 여행 id → 요청 (Google 연결이 끊겼으면 개수만) */
+export interface JoinRequest { email: string; name?: string; at?: number }
+export interface JoinState { requests?: JoinRequest[]; count: number }
+let joinState: Record<string, JoinState> = {}
+const joinListeners = new Set<() => void>()
+const setJoinState = (next: Record<string, JoinState>) => { joinState = next; joinListeners.forEach((l) => l()) }
+/** 이 여행에 들어온 참여 요청 (주인 화면에서 쓴다) */
+export const useJoinRequests = (tripId: string): JoinState | undefined =>
+  useSyncExternalStore((l) => { joinListeners.add(l); return () => joinListeners.delete(l) }, () => joinState[tripId])
+
+type JoinNote = (who: string[], tripTitle: string, tripId: string) => void
+let onJoinRequest: JoinNote | undefined
+/** 새 참여 요청이 왔을 때 화면에 알릴 함수 (App에서 토스트로) */
+export const setJoinNotifier = (f: JoinNote) => { onJoinRequest = f }
+const seenJoin = new Set<string>()
 let joining = false
-/**
- * 주인: 내 여행마다 링크 참여 요청을 받아, 그 이메일로 편집 권한을 주고 동행에 넣는다.
- * 이름만 있고 이메일이 없는 같은 이름의 동행이 있으면 그 사람에게 이메일을 붙인다.
- */
+/** 주인: 내 여행마다 링크 참여 요청을 받아 둔다. 로그인이 끊겼으면 개수만 (서버가 이메일은 주지 않는다) */
 export async function processJoins() {
-  if (joining || !tokenValid() || !navigator.onLine) return
+  if (joining || !navigator.onLine) return
   joining = true
   try {
+    const next: Record<string, JoinState> = {}
     for (const t of store().trips.filter((x) => x.drive?.role === 'owner' && x.drive.fileId)) {
       const fileId = t.drive!.fileId!
-      await shareMissing(t.id, fileId).catch(() => undefined)
-      const r = await joinApi({ fileId, list: true }).catch(() => null)
-      const reqs = (r?.ok ? (r.json.requests as { email: string; name?: string }[] | undefined) : undefined) ?? []
-      if (!reqs.length) continue
-      const done: string[] = [], names: string[] = []
-      for (const q of reqs) {
-        try { await inviteByEmail(fileId, q.email, '') } catch { continue }
-        done.push(q.email)
-        const label = q.name?.trim() || q.email.split('@')[0]
-        names.push(label)
-        store().mutate(t.id, (x) => {
-          if (x.members.some((m) => m.email?.toLowerCase() === q.email)) return
-          const byName = x.members.find((m) => !m.email && m.name.trim().toLowerCase() === label.toLowerCase())
-          if (byName) byName.email = q.email
-          else x.members.push({ id: uid(), name: label, color: MEMBER_COLORS[x.members.length % MEMBER_COLORS.length], email: q.email })
-        })
+      if (tokenValid()) {
+        await shareMissing(t.id, fileId).catch(() => undefined)
+        const r = await joinApi({ fileId, list: true }).catch(() => null)
+        const reqs = (r?.ok ? (r.json.requests as JoinRequest[] | undefined) : undefined) ?? []
+        if (reqs.length) next[t.id] = { requests: reqs, count: reqs.length }
+        const fresh = reqs.filter((q) => !seenJoin.has(`${t.id}:${q.email}`))
+        fresh.forEach((q) => seenJoin.add(`${t.id}:${q.email}`))
+        if (fresh.length) onJoinRequest?.(fresh.map((q) => q.name?.trim() || q.email), t.title, t.id)
+      } else {
+        const r = await fetch('/api/join', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fileId, count: true }) }).then((x) => x.json()).catch(() => null) as { pending?: number } | null
+        if (r?.pending) next[t.id] = { count: r.pending }
       }
-      if (done.length) { await joinApi({ fileId, done }).catch(() => undefined); onJoined?.(names, t.title) }
     }
+    setJoinState(next)
   } finally { joining = false }
+}
+
+/** 주인: 참여 요청을 허용한다 → 그 이메일로 편집 권한을 주고 동행에 넣는다 (같은 이름의 이메일 없는 동행이 있으면 그 사람에게 붙인다) */
+export async function approveJoin(tripId: string, q: JoinRequest) {
+  await ensureToken()
+  const t = store().trips.find((x) => x.id === tripId)
+  const fileId = t?.drive?.fileId
+  if (!t || !fileId) throw new Error(tr('여행 파일을 찾지 못했습니다'))
+  await inviteByEmail(fileId, q.email, '')
+  const label = q.name?.trim() || q.email.split('@')[0]
+  store().mutate(t.id, (x) => {
+    if (x.members.some((m) => m.email?.toLowerCase() === q.email)) return
+    const byName = x.members.find((m) => !m.email && m.name.trim().toLowerCase() === label.toLowerCase())
+    if (byName) byName.email = q.email
+    else x.members.push({ id: uid(), name: label, color: MEMBER_COLORS[x.members.length % MEMBER_COLORS.length], email: q.email })
+  })
+  await joinApi({ fileId, done: [q.email] }).catch(() => undefined)
+  dropJoin(tripId, q.email)
+}
+/** 주인: 참여 요청을 거절한다 */
+export async function denyJoin(tripId: string, q: JoinRequest) {
+  await ensureToken()
+  const fileId = store().trips.find((x) => x.id === tripId)?.drive?.fileId
+  if (fileId) await joinApi({ fileId, deny: [q.email] })
+  dropJoin(tripId, q.email)
+}
+function dropJoin(tripId: string, email: string) {
+  const cur = joinState[tripId]
+  const rest = cur?.requests?.filter((r) => r.email !== email) ?? []
+  const next = { ...joinState }
+  if (rest.length) next[tripId] = { requests: rest, count: rest.length }; else delete next[tripId]
+  setJoinState(next)
 }
 
 export async function removeEditor(fileId: string, permissionId: string) {
