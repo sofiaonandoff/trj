@@ -130,7 +130,9 @@ export default function Companions({ trip, open, onClose, invites }: { trip: Tri
     if (p.me) return p.editor ? tr('나 · 여행 주인') : tr('여행을 만든 사람')
     if (p.editor && !p.member) return tr('편집 가능 · 동행 목록에는 없음')
     if (p.editor) return tr('함께 편집 중')
-    if (p.member?.email) return role ? tr('초대함 · 아직 열지 않음') : tr('이메일만 있음 · 아직 초대 안 함')
+    // 권한 목록을 받았는데 이 이메일이 없으면: 목록만 바뀌고 공유가 안 된 것 (아래 '다시 공유' 버튼)
+    if (p.member?.email && role && editors) return tr('편집 권한 없음 · 이 이메일로는 파일이 안 보입니다')
+    if (p.member?.email) return role ? tr('초대함 · 권한은 Drive 연결 뒤 확인') : tr('이메일만 있음 · 아직 초대 안 함')
     return tr('이름만 · 예산 나누기와 준비물 담당에 쓰임')
   }
 
@@ -161,6 +163,10 @@ export default function Companions({ trip, open, onClose, invites }: { trip: Tri
                     <b>{label}{m && <button className="name-edit" onClick={() => { setInviting(undefined); setRenaming({ id: m.id, name: m.name, email: m.email ?? '' }) }} aria-label={tr('{0} 이름·이메일 고치기', m.name)}><Pencil size={13} /></button>}</b>
                   )}
                   {!(renaming && m && renaming.id === m.id) && <small>{[m?.email ?? p.editor?.email, statusOf(p)].filter(Boolean).join(' · ')}</small>}
+                  {!p.me && !p.editor && m?.email && role && editors && owner && (
+                    <button className="btn btn-primary" style={{ marginTop: 6, alignSelf: 'flex-start' }} disabled={busy}
+                      onClick={() => run(async () => { await sendInvite(m.email!, m.name); toast(tr('{0} 님에게 편집 권한을 줬습니다', m.name)) })}>{tr('다시 공유')}</button>
+                  )}
                   {inviting && m && inviting.id === m.id && (
                     <span className="input-btn" style={{ marginTop: 6 }}>
                       <input className="input" type="email" inputMode="email" autoFocus placeholder={tr('{0} 님의 Google 계정 이메일', m.name)} value={inviting.email}

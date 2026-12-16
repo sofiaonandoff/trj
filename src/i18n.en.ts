@@ -748,4 +748,8 @@ export const EN: Record<string, string> = {
   "이메일 없이 링크만 보내도 됩니다. 받은 사람이 자기 Google 계정으로 참여를 요청하면, 이 앱이 열려 있을 때 자동으로 편집 권한을 주고 동행으로 넣습니다.": "You can send just the link, no email needed. When someone asks to join with their Google account, this app gives them edit access and adds them as a companion while it's open.",
   "초대 링크를 만들었습니다. 아래 버튼으로 복사하세요": "Invite link created. Copy it with the button below.",
   "링크로 초대하기": "Invite with a link",
+  "편집 권한 없음 · 이 이메일로는 파일이 안 보입니다": "No edit access · this email can't see the file",
+  "초대함 · 권한은 Drive 연결 뒤 확인": "Invited · connect Drive to check access",
+  "{0} 님에게 편집 권한을 줬습니다": "Gave {0} edit access",
+  "다시 공유": "Share again",
 }

@@ -611,6 +611,24 @@ export async function requestJoin(fileId: string): Promise<{ status: 'pending' |
   return { status: r.json.status === 'shared' ? 'shared' : 'pending', email: r.json.email as string | undefined }
 }
 
+/**
+ * 주인: 동행 목록에 이메일이 있는데 Drive 편집 권한이 없는 사람에게 권한을 준다.
+ * 동행 이메일을 Google 연결이 끊긴 때나 다른 기기에서 고치면 목록만 바뀌고 공유가 안 돼,
+ * 그 사람에게 '문서가 없습니다'가 나왔다. 여행마다 3분에 한 번만 확인한다.
+ */
+const sharedCheck = new Map<string, number>()
+async function shareMissing(tripId: string, fileId: string) {
+  if (Date.now() - (sharedCheck.get(fileId) ?? 0) < 180_000) return
+  sharedCheck.set(fileId, Date.now())
+  const t = store().trips.find((x) => x.id === tripId)
+  const want = [...new Set((t?.members ?? []).map((m) => m.email?.trim().toLowerCase()).filter((e): e is string => Boolean(e && /^\S+@\S+\.\S+$/.test(e))))]
+  if (!want.length) return
+  const r = await api(`${API}/files/${fileId}/permissions?fields=permissions(type,emailAddress)`)
+  if (!r.ok) return
+  const have = new Set(((await r.json()).permissions as { type: string; emailAddress?: string }[]).filter((p) => p.type === 'user').map((p) => p.emailAddress?.toLowerCase()))
+  for (const e of want.filter((x) => !have.has(x))) await inviteByEmail(fileId, e, '').catch(() => undefined)
+}
+
 type JoinNote = (names: string[], tripTitle: string) => void
 let onJoined: JoinNote | undefined
 /** 링크로 동행이 들어왔을 때 화면에 알릴 함수 (App에서 토스트로) */
@@ -626,6 +644,7 @@ export async function processJoins() {
   try {
     for (const t of store().trips.filter((x) => x.drive?.role === 'owner' && x.drive.fileId)) {
       const fileId = t.drive!.fileId!
+      await shareMissing(t.id, fileId).catch(() => undefined)
       const r = await joinApi({ fileId, list: true }).catch(() => null)
       const reqs = (r?.ok ? (r.json.requests as { email: string; name?: string }[] | undefined) : undefined) ?? []
       if (!reqs.length) continue
