@@ -9,7 +9,7 @@ import Home from './components/Home'
 import NewTrip from './components/NewTrip'
 import TripPage from './components/TripPage'
 import { Toast, UpdateBar, go, toast, useRoute } from './components/ui'
-import { initDrive } from './lib/drive'
+import { initDrive, setJoinNotifier } from './lib/drive'
 import { decodeTrip } from './lib/share'
 import { useStore } from './store'
 
@@ -17,7 +17,11 @@ export default function App() {
   const route = useRoute()
   const add = useStore((s) => s.add)
 
-  useEffect(() => { initDrive(); initViewSync(); initTripTranslations() }, [])
+  useEffect(() => {
+    // 링크로 초대한 동행이 들어오면 알린다
+    setJoinNotifier((names, title) => toast(tr('{0} 님이 링크로 「{1}」에 들어왔습니다', names.join(', '), title)))
+    initDrive(); initViewSync(); initTripTranslations()
+  }, [])
 
   // 앱을 열면 여행 중인 여행의 오늘 일정으로 바로 들어간다 (홈 화면으로 열었을 때, 이번 실행에서 한 번만).
   // 여행 중인 여행이 여럿이면 가장 최근에 고친 것. 여행 중이 아니면 내 여행 목록 그대로

@@ -1,6 +1,7 @@
 import { lang, tr } from '../i18n'
 import { useSyncExternalStore } from 'react'
-import { useStore } from '../store'
+import { MEMBER_COLORS, useStore } from '../store'
+import { uid } from './util'
 import type { DriveLink, Trip } from '../types'
 import { mergeTrips, sameContent, shared } from './merge'
 import { viewOf } from './share'
@@ -127,12 +128,21 @@ async function api(url: string, init: RequestInit = {}): Promise<Response> {
 
 /* ── 연결 ── */
 /** 앱을 열 때: 전에 연결해 두었다면 '다시 연결' 상태로 둔다 */
+/** 주인 앱이 열려 있는 동안 링크로 들어온 참여 요청을 처리한다 (1분마다, 화면이 보일 때) */
+let joinTimer: ReturnType<typeof setInterval> | undefined
+function watchJoins() {
+  if (joinTimer || typeof window === 'undefined') return
+  joinTimer = setInterval(() => { if (document.visibilityState === 'visible' && tokenValid()) void processJoins() }, 60_000)
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && tokenValid()) void processJoins() })
+}
+
 export function initDrive() {
   if (!CLIENT_ID || !getMeta().connected) return
+  watchJoins()
   if (!tokenValid()) return setStatus({ kind: 'reconnect', pending: pendingCount() })
   setStatus({ kind: 'idle', lastSync: getMeta().lastSync })
   // 기억해 둔 토큰이 아직 쓸 만하면 열자마자 동행의 변경을 받는다
-  void syncNow({ pull: true }).then(() => reattachQuiet()).catch(() => undefined)
+  void syncNow({ pull: true }).then(() => Promise.all([reattachQuiet(), processJoins()])).catch(() => undefined)
 }
 
 export async function connectDrive() {
@@ -142,6 +152,7 @@ export async function connectDrive() {
   setStatus({ kind: 'idle', lastSync: getMeta().lastSync })
   await syncNow({ pull: true })
   await reattachShared()
+  watchJoins(); void processJoins()
 }
 
 export function disconnectDrive() {
@@ -381,6 +392,7 @@ export async function reconnectDrive() {
   setStatus({ kind: 'idle', lastSync: getMeta().lastSync })
   await syncNow({ pull: true })
   await reattachShared()
+  watchJoins(); void processJoins()
 }
 
 /**
@@ -583,6 +595,56 @@ export async function inviteByEmail(fileId: string, email: string, message: stri
     if (r.ok) return { notified: true }
   }
   throw new Error(tr('초대하지 못했습니다. Google 계정 이메일이 맞는지 확인하세요'))
+}
+
+/* ── 링크로 참여 (이메일 없이 받은 초대 링크) ── */
+const joinApi = async (body: object) => {
+  const r = await fetch('/api/join', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token!.value}` }, body: JSON.stringify(body) })
+  return { ok: r.ok, status: r.status, json: (await r.json().catch(() => ({}))) as Record<string, unknown> }
+}
+
+/** 초대받는 사람: 지금 Google 계정으로 참여를 청한다 (서버가 Google에 물어 이메일을 확인). 'shared'면 주인이 공유를 마친 것 */
+export async function requestJoin(fileId: string): Promise<{ status: 'pending' | 'shared'; email?: string }> {
+  if (!tokenValid()) await requestToken()
+  const r = await joinApi({ fileId })
+  if (!r.ok) throw new Error(r.status === 429 ? tr('참여 요청이 너무 많습니다. 여행 주인에게 이메일로 초대해 달라고 하세요') : tr('참여 요청을 보내지 못했습니다. 잠시 뒤 다시 해 보세요'))
+  return { status: r.json.status === 'shared' ? 'shared' : 'pending', email: r.json.email as string | undefined }
+}
+
+type JoinNote = (names: string[], tripTitle: string) => void
+let onJoined: JoinNote | undefined
+/** 링크로 동행이 들어왔을 때 화면에 알릴 함수 (App에서 토스트로) */
+export const setJoinNotifier = (f: JoinNote) => { onJoined = f }
+let joining = false
+/**
+ * 주인: 내 여행마다 링크 참여 요청을 받아, 그 이메일로 편집 권한을 주고 동행에 넣는다.
+ * 이름만 있고 이메일이 없는 같은 이름의 동행이 있으면 그 사람에게 이메일을 붙인다.
+ */
+export async function processJoins() {
+  if (joining || !tokenValid() || !navigator.onLine) return
+  joining = true
+  try {
+    for (const t of store().trips.filter((x) => x.drive?.role === 'owner' && x.drive.fileId)) {
+      const fileId = t.drive!.fileId!
+      const r = await joinApi({ fileId, list: true }).catch(() => null)
+      const reqs = (r?.ok ? (r.json.requests as { email: string; name?: string }[] | undefined) : undefined) ?? []
+      if (!reqs.length) continue
+      const done: string[] = [], names: string[] = []
+      for (const q of reqs) {
+        try { await inviteByEmail(fileId, q.email, '') } catch { continue }
+        done.push(q.email)
+        const label = q.name?.trim() || q.email.split('@')[0]
+        names.push(label)
+        store().mutate(t.id, (x) => {
+          if (x.members.some((m) => m.email?.toLowerCase() === q.email)) return
+          const byName = x.members.find((m) => !m.email && m.name.trim().toLowerCase() === label.toLowerCase())
+          if (byName) byName.email = q.email
+          else x.members.push({ id: uid(), name: label, color: MEMBER_COLORS[x.members.length % MEMBER_COLORS.length], email: q.email })
+        })
+      }
+      if (done.length) { await joinApi({ fileId, done }).catch(() => undefined); onJoined?.(names, t.title) }
+    }
+  } finally { joining = false }
 }
 
 export async function removeEditor(fileId: string, permissionId: string) {

@@ -2,7 +2,7 @@ import { tr } from '../i18n'
 import { Cloud, CloudOff, FileUp, Link2, RefreshCw, Users, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import {
-  connectDrive, driveConfigured, inviteByEmail, joinLink, listBackups, listEditors, openSharedQuiet, openSharedTrip, reconnectDrive, removeEditor,
+  connectDrive, driveConfigured, inviteByEmail, joinLink, listBackups, listEditors, openSharedQuiet, openSharedTrip, reconnectDrive, requestJoin, removeEditor,
   restoreBackup, sharingConfigured, startSharing, syncNow, tokenValid, useDriveStatus, whoAmI, type Backup, type Editor,
 } from '../lib/drive'
 import { parseTripFile } from '../lib/share'
@@ -169,7 +169,8 @@ export function JoinPage({ fileId }: { fileId: string }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [account, setAccount] = useState<string | null>(null)
-  // 이 기기에 이미 있는 여행의 (예전) 초대 링크: 초대 화면 없이 여행으로 가고, 로그인이 살아 있으면 최신 내용을 받는다
+  // 링크로 참여 요청을 보낸 상태: 주인 앱이 공유하면 'shared'
+  const [join, setJoin] = useState<{ status: 'pending' | 'shared'; email?: string }>()
   const app = inAppName()
   // 카카오톡 등 앱 안 브라우저: 한 번은 바로 기본 브라우저로 넘긴다 (안 넘어가면 아래 안내)
   useEffect(() => {
@@ -190,6 +191,20 @@ export function JoinPage({ fileId }: { fileId: string }) {
     void openSharedQuiet(fileId).then((id) => { if (!gone && id) go(`/trip/${id}`, true) }).finally(() => { if (!gone) setBusy(false) })
     return () => { gone = true }
   }, [known?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const ask = async () => {
+    setBusy(true); setError('')
+    try { const j = await requestJoin(fileId); setJoin(j); if (j.status === 'shared') void open() }
+    catch (e) { setError((e as Error).message) } finally { setBusy(false) }
+  }
+  // 요청을 보내 두었으면 20초마다 확인하다가, 주인이 공유하면 바로 연다
+  useEffect(() => {
+    if (join?.status !== 'pending') return
+    const id = setInterval(() => {
+      void requestJoin(fileId).then((j) => { if (j.status === 'shared') { setJoin(j); void open() } }).catch(() => undefined)
+    }, 20_000)
+    return () => clearInterval(id)
+  }, [join?.status]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const open = async (switchAccount = false) => {
     setBusy(true); setError(''); setAccount(null)
@@ -222,14 +237,21 @@ export function JoinPage({ fileId }: { fileId: string }) {
           ? <button className={`btn ${app ? 'btn-ghost' : 'btn-primary'} btn-block`} disabled={busy} onClick={() => open(!tokenValid())}>{busy ? tr('여는 중') : tr('Google 계정으로 열기')}</button>
           : <p className="parsed miss">{tr('이 TRJ에는 Google 연결 설정이 없어 초대 링크를 열 수 없습니다.')}</p>}
         {error && <p className="parsed miss">{error}</p>}
-        {account !== null && (
+        {join?.status === 'pending' && (
+          <div className="panel" style={{ margin: 0 }} role="status">
+            <h2>{tr('참여 요청을 보냈습니다')}</h2>
+            <p className="hint" style={{ marginTop: 0 }}>{tr('{0} 계정으로 요청했습니다. 여행 주인이 TRJ를 열면 자동으로 편집 권한이 생깁니다. 이 화면을 열어 두면 그때 바로 열리고, 나중에 이 링크를 다시 열어도 됩니다.', join.email ?? '')}</p>
+          </div>
+        )}
+        {account !== null && !join && (
           <div className="panel" style={{ margin: 0 }}>
             <h2>{tr('여행 파일이 보이지 않았나요')}</h2>
             <p className="hint" style={{ marginTop: 0 }}>
-              {account ? tr('지금 연결된 계정은 {0} 입니다. ', account) : ''}{tr('이 계정이 아직 초대되지 않았을 수 있습니다. 여행 주인에게 이 이메일로 초대해 달라고 하거나, 초대받은 다른 계정으로 여세요.')}
+              {account ? tr('지금 연결된 계정은 {0} 입니다. ', account) : ''}{tr('이 계정은 아직 초대되지 않았습니다. 이 계정으로 참여를 요청하면, 여행 주인이 TRJ를 열 때 자동으로 편집 권한이 생기고 동행으로 등록됩니다.')}
             </p>
             <div className="stack" style={{ marginTop: 12, gap: 8 }}>
-              <button className="btn btn-primary" disabled={busy} onClick={() => open(true)}>{tr('다른 Google 계정으로 열기')}</button>
+              <button className="btn btn-primary" disabled={busy} onClick={ask}>{tr('이 계정으로 참여 요청')}</button>
+              <button className="btn btn-ghost" disabled={busy} onClick={() => open(true)}>{tr('다른 Google 계정으로 열기')}</button>
               {account && <button className="btn btn-ghost" onClick={() => copy(account, tr('이메일을 복사했습니다'))}>{tr('내 이메일 복사')}</button>}
             </div>
           </div>

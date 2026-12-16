@@ -11,6 +11,7 @@ import { handleTranslate } from './server/translate'
 import { handleWidget } from './server/widget'
 import { handleRoute } from './server/route'
 import { handlePlaces } from './server/places'
+import { handleJoin } from './server/join'
 
 /**
  * 로컬(npm run dev / preview)에서도 /api/plan이 동작하게 한다.
@@ -96,6 +97,20 @@ function localApi(env: PlanEnv): Plugin {
       res.end(JSON.stringify(r.json))
     })
   }
+  // 링크로 참여 요청: 로컬에서도 같은 처리 (요청은 메모리에)
+  const joinHandler = (req: Req & { headers?: Record<string, string | undefined> }, res: Res, next: () => void) => {
+    if (req.method !== 'POST') return next()
+    let raw = ''
+    req.on('data', (chunk) => { raw += String(chunk) })
+    req.on('end', async () => {
+      let body: unknown = null
+      try { body = JSON.parse(raw) } catch { /* 400 */ }
+      const r = body ? await handleJoin(body, req.headers?.authorization ?? null, { TRJ_VIEWS: views }) : { status: 400, json: { error: 'bad_request' } }
+      res.statusCode = r.status
+      res.setHeader('Content-Type', 'application/json')
+      res.end(JSON.stringify(r.json))
+    })
+  }
   const widgetHandler = async (req: { url?: string }, res: Res) => {
     const u = new URL(req.url ?? '/', 'http://x')
     const r = await handleWidget(u.pathname.replace(/^\/+/, ''), u.searchParams, views)
@@ -105,7 +120,7 @@ function localApi(env: PlanEnv): Plugin {
   }
   const use = (server: { middlewares: { use: (p: string, h: never) => void } }) => {
     server.middlewares.use('/api/plan', handler as never); server.middlewares.use('/api/view', viewHandler as never); server.middlewares.use('/api/translate', translateHandler as never)
-    server.middlewares.use('/api/widget', widgetHandler as never); server.middlewares.use('/api/route', routeHandler as never); server.middlewares.use('/api/places', placesHandler as never)
+    server.middlewares.use('/api/widget', widgetHandler as never); server.middlewares.use('/api/route', routeHandler as never); server.middlewares.use('/api/places', placesHandler as never); server.middlewares.use('/api/join', joinHandler as never)
   }
   return {
     name: 'trj-local-api',

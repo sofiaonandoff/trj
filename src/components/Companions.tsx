@@ -195,9 +195,12 @@ export default function Companions({ trip, open, onClose, invites }: { trip: Tri
             : owner ? tr('이메일을 넣으면 그 Google 계정에 편집 권한을 주고, trj 링크가 담긴 초대장을 보낼 수 있습니다. 이름만 넣으면 예산 나누기와 준비물 담당에만 쓰입니다.')
             : tr('초대받아 함께 고치는 여행입니다. 이름은 넣을 수 있지만, 다른 사람 초대는 여행 주인이 할 수 있습니다.')}
         </p>
-        {fileId && role && (
-          <button className="btn btn-ghost btn-block" onClick={() => copy(joinLink(fileId), tr('초대 링크를 복사했습니다'))}><Link2 size={18} />{tr('초대 링크 복사')}</button>
-        )}
+        {driveConfigured && owner && (fileId && role
+          ? <>
+              <button className="btn btn-ghost btn-block" onClick={() => copy(joinLink(fileId), tr('초대 링크를 복사했습니다'))}><Link2 size={18} />{tr('초대 링크 복사')}</button>
+              <p className="hint" style={{ marginTop: -6 }}>{tr('이메일 없이 링크만 보내도 됩니다. 받은 사람이 자기 Google 계정으로 참여를 요청하면, 이 앱이 열려 있을 때 자동으로 편집 권한을 주고 동행으로 넣습니다.')}</p>
+            </>
+          : <button className="btn btn-ghost btn-block" disabled={busy} onClick={() => run(async () => { await ensureToken(); await startSharing(trip.id); toast(tr('초대 링크를 만들었습니다. 아래 버튼으로 복사하세요')) })}><Link2 size={18} />{tr('링크로 초대하기')}</button>)}
         {role && !live && <p className="hint">{tr('지금은 Drive에 연결되어 있지 않아 편집 권한을 확인할 수 없습니다. 위쪽 저장 상태 버튼으로 다시 연결하세요.')}</p>}
         {trip.members.length > 1 && <Groups trip={trip} />}
       </div>
