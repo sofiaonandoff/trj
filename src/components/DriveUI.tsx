@@ -107,7 +107,7 @@ export function CoEdit({ trip }: { trip: Trip }) {
 
   if (!driveConfigured) return null
   const run = async (fn: () => Promise<unknown>) => { setBusy(true); try { await fn() } catch (e) { fail(e) } finally { setBusy(false) } }
-  const link = fileId ? joinLink(fileId) : ''
+  const link = fileId ? joinLink(fileId, trip.title) : ''
 
   if (!role || !fileId) {
     return (
@@ -165,7 +165,7 @@ export function CoEdit({ trip }: { trip: Trip }) {
 }
 
 /** 초대 링크로 들어온 화면: #/join/<파일 id> */
-export function JoinPage({ fileId }: { fileId: string }) {
+export function JoinPage({ fileId, title }: { fileId: string; title?: string }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [account, setAccount] = useState<string | null>(null)
@@ -218,7 +218,7 @@ export function JoinPage({ fileId }: { fileId: string }) {
     <div className="shell">
       <header className="home-top" style={{ paddingBottom: 40 }}>
         <div className="wordmark"><span><Logo height={30} /><span className="brand-full">THEREALJOURNEY</span></span><LangButton /></div>
-        <h1>{tr('함께 짜는 여행에 초대받았습니다')}</h1>
+        <h1>{title ? tr('{0} 여정에 함께해요!', title) : tr('함께 짜는 여행에 초대받았습니다')}</h1>
       </header>
       <main className="pad stack" style={{ paddingTop: 24, paddingBottom: 40 }}>
         <p className="mute">{tr('초대 메일을 받은 Google 계정을 고르세요. ')}{tr('초대받은 Google 계정으로 열면 일정·항공편·예산·준비물을 동행과 함께 고칠 수 있습니다. Google 화면이 뜨면 초대받은 여행 파일을 한 번 선택하세요. TRJ는 그 파일에만 접근합니다.')}</p>

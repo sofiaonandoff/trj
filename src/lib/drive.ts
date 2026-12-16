@@ -671,7 +671,8 @@ export async function removeEditor(fileId: string, permissionId: string) {
   if (!r.ok && r.status !== 404) throw new Error(tr('내보내지 못했습니다'))
 }
 
-export const joinLink = (fileId: string) => `${location.origin}${location.pathname}#/join/${fileId}`
+/** 초대 링크. 받는 사람은 열기 전엔 여행을 못 읽으므로 제목을 링크에 담는다: #/join/<파일 id>?t=<제목> */
+export const joinLink = (fileId: string, title?: string) => `${location.origin}${location.pathname}#/join/${fileId}${title?.trim() ? `?t=${encodeURIComponent(title.trim().slice(0, 60))}` : ''}`
 
 /* Google Picker: drive.file 권한에서는 공유받은 파일을 사용자가 한 번 골라 줘야 앱이 열 수 있다 */
 type PickerNS = {

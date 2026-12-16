@@ -752,4 +752,5 @@ export const EN: Record<string, string> = {
   "초대함 · 권한은 Drive 연결 뒤 확인": "Invited · connect Drive to check access",
   "{0} 님에게 편집 권한을 줬습니다": "Gave {0} edit access",
   "다시 공유": "Share again",
+  "{0} 여정에 함께해요!": "Join the {0} journey!",
 }

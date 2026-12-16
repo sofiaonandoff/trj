@@ -44,7 +44,12 @@ export default function App() {
   let page = <Home />
   if (route === '/new') page = <NewTrip />
   else if (route.startsWith('/trip/')) page = <TripPage key={route} id={route.slice('/trip/'.length)} />
-  else if (route.startsWith('/join/')) page = <JoinPage fileId={route.slice('/join/'.length)} />
+  else if (route.startsWith('/join/')) {
+    // #/join/<파일 id>?t=<여행 제목>
+    const [id, q] = route.slice('/join/'.length).split('?')
+    const title = new URLSearchParams(q ?? '').get('t')?.trim().slice(0, 60) || undefined
+    page = <JoinPage fileId={id} title={title} />
+  }
   else if (route.startsWith('/import/')) page = <div className="shell" />
   else if (route.startsWith('/v/')) page = <ViewPage key={route} source={`k/${route.slice('/v/'.length)}`} />
   else if (route.startsWith('/view/')) page = <ViewPage key={route} source={route.slice('/view/'.length)} />

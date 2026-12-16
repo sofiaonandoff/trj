@@ -54,7 +54,7 @@ export default function Companions({ trip, open, onClose, invites }: { trip: Tri
     if (!owner) throw new Error(tr('초대받아 함께 고치는 여행입니다. 다른 사람 초대는 여행 주인이 할 수 있습니다.'))
     await ensureToken()
     const id = fileId && role ? fileId : await startSharing(trip.id)
-    const { notified } = await inviteByEmail(id, to, tr('{0} 일정을 함께 짜요. 아래 링크를 열고 이 메일을 받은 Google 계정으로 로그인하세요.\n{1}', trip.title, joinLink(id)))
+    const { notified } = await inviteByEmail(id, to, tr('{0} 일정을 함께 짜요. 아래 링크를 열고 이 메일을 받은 Google 계정으로 로그인하세요.\n{1}', trip.title, joinLink(id, trip.title)))
     setSent((s) => [...s.filter((x) => !same(x.email, to)), { name: who, email: to, notified }])
     await refresh(id)
   }
@@ -139,7 +139,7 @@ export default function Companions({ trip, open, onClose, invites }: { trip: Tri
   return (
     <Sheet open={open} onClose={onClose} title={tr('동행 관리')}>
       <div className="stack">
-        {fileId && sent.length > 0 && <InviteSend title={trip.title} link={joinLink(fileId)} people={sent} onDone={() => setSent([])} />}
+        {fileId && sent.length > 0 && <InviteSend title={trip.title} link={joinLink(fileId, trip.title)} people={sent} onDone={() => setSent([])} />}
         <div className="list people">
           {people.map((p) => {
             const m = p.member
@@ -203,7 +203,7 @@ export default function Companions({ trip, open, onClose, invites }: { trip: Tri
         </p>
         {driveConfigured && owner && (fileId && role
           ? <>
-              <button className="btn btn-ghost btn-block" onClick={() => copy(joinLink(fileId), tr('초대 링크를 복사했습니다'))}><Link2 size={18} />{tr('초대 링크 복사')}</button>
+              <button className="btn btn-ghost btn-block" onClick={() => copy(joinLink(fileId, trip.title), tr('초대 링크를 복사했습니다'))}><Link2 size={18} />{tr('초대 링크 복사')}</button>
               <p className="hint" style={{ marginTop: -6 }}>{tr('이메일 없이 링크만 보내도 됩니다. 받은 사람이 자기 Google 계정으로 참여를 요청하면, 이 앱이 열려 있을 때 자동으로 편집 권한을 주고 동행으로 넣습니다.')}</p>
             </>
           : <button className="btn btn-ghost btn-block" disabled={busy} onClick={() => run(async () => { await ensureToken(); await startSharing(trip.id); toast(tr('초대 링크를 만들었습니다. 아래 버튼으로 복사하세요')) })}><Link2 size={18} />{tr('링크로 초대하기')}</button>)}
