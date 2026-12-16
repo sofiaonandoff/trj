@@ -96,6 +96,38 @@ const samePlace = (a: GeoResult, b: GeoResult) => Math.abs(a.lat - b.lat) < 0.00
  * 한글로 찾았는데 아무것도 없으면 ('셸리 비치') 영어로 옮겨 한 번 더 찾는다.
  */
 type Anchor = { lat: number; lng: number }
+
+/** 한국 안인가 (제주·울릉도까지) */
+const inKorea = (p?: Anchor) => Boolean(p && p.lat > 33 && p.lat < 38.7 && p.lng > 124.5 && p.lng < 131)
+/** 카카오맵 분류 → 앱 분류 (FD6 음식점, CE7 카페, AT4 관광명소, CT1 문화시설, AD5 숙박, SW8 지하철역 …) */
+const kakaoCat = (group: string, kind: string, name: string): Category => {
+  const byName = categoryByName(name)
+  if (byName) return byName
+  if (group === 'CE7' || /카페|제과|베이커리|디저트/.test(kind)) return 'cafe'
+  if (group === 'FD6') return /술집|호프|바$|포차|이자카야/.test(kind) ? 'night' : 'food'
+  if (group === 'AD5') return 'stay'
+  if (group === 'CT1' || /박물관|미술관|사찰|절|성당|교회|공연|전시/.test(kind)) return 'culture'
+  if (group === 'SW8' || /역$|터미널|공항|항구|여객/.test(kind)) return 'move'
+  if (group === 'MT1' || group === 'CS2' || /시장|쇼핑|백화점|아울렛|상가/.test(kind)) return 'shop'
+  if (/해수욕장|해변|공원|산$|숲|수목원|계곡|폭포|호수/.test(kind)) return 'nature'
+  if (/찜질방|온천|사우나|스파|마사지/.test(kind)) return 'relax'
+  return 'sight'
+}
+/**
+ * 카카오맵으로 찾는다 (서버 /api/places). 한국의 작은 가게·체육관은 OpenStreetMap에 거의 없다 (부산 웨이브락 클라이밍 서면점·남천점).
+ * 서버에 키가 없거나 실패하면 빈 목록
+ */
+async function searchKakao(q: string, near?: Anchor, signal?: AbortSignal): Promise<GeoResult[]> {
+  try {
+    const res = await fetch('/api/places', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ q, lat: near?.lat, lng: near?.lng }), signal })
+    if (!res.ok) return []
+    const j = (await res.json()) as { places?: { name: string; detail: string; lat: number; lng: number; kind: string; group: string }[] }
+    return (j.places ?? []).map((p) => ({ name: p.name, detail: [p.kind, p.detail].filter(Boolean).join(' · '), lat: p.lat, lng: p.lng, country: '대한민국', category: kakaoCat(p.group, p.kind, p.name) }))
+  } catch (e) {
+    if ((e as Error).name === 'AbortError') throw e
+    return []
+  }
+}
 const kmBetween = (a: Anchor, b: Anchor) => {
   const r = Math.PI / 180, x = (b.lng - a.lng) * r * Math.cos(((a.lat + b.lat) / 2) * r), y = (b.lat - a.lat) * r
   return Math.hypot(x, y) * 6371
@@ -108,11 +140,14 @@ const kmBetween = (a: Anchor, b: Anchor) => {
  */
 export async function searchPlaces(q: string, near?: Anchor, signal?: AbortSignal, others: Anchor[] = []): Promise<GeoResult[]> {
   const far = near ? others.filter((o, i) => kmBetween(o, near) > 150 && others.findIndex((x) => kmBetween(x, o) < 150) === i).slice(0, 3) : []
+  // 한국 구간이 있거나(지금·다른 구간), 한글로 찾으면 카카오맵도 함께. 한국 장소는 카카오 결과를 먼저
+  const korea = [near, ...far].find(inKorea) ?? (/[가-힣]/.test(q) && !near ? undefined : null)
   const runs = [searchNominatim(q, near, signal), searchPhoton(q, near, signal), ...far.flatMap((o) => [searchNominatim(q, o, signal), searchPhoton(q, o, signal)])]
-  const got = await Promise.allSettled(runs)
+  const kakao = korea !== null ? searchKakao(q, korea, signal) : Promise.resolve([])
+  const [got, kr] = await Promise.all([Promise.allSettled(runs), kakao.catch((e) => { if ((e as Error).name === 'AbortError') throw e; return [] as GeoResult[] })])
   const [a, b] = got
   if (a.status === 'rejected' && (a.reason as Error)?.name === 'AbortError') throw a.reason
-  const merged: GeoResult[] = []
+  const merged: GeoResult[] = [...kr.slice(0, 8)]
   for (const r of got) if (r.status === 'fulfilled') for (const p of r.value) if (!merged.some((m) => samePlace(m, p))) merged.push(p)
   const anchors = near ? [near, ...far] : []
   const rank = (p: GeoResult) => { if (p.airport) return -1; const i = anchors.findIndex((x) => kmBetween(x, p) < 150); return i < 0 ? anchors.length : i }
