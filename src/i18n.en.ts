@@ -730,4 +730,12 @@ export const EN: Record<string, string> = {
   "받는 중": "Loading",
   "최신 내용 받기": "Get latest",
   "최신 내용을 받았습니다": "Loaded the latest changes",
+  "{0} 계정 · 여행 파일을 고르세요 (안 보이면 닫고 다른 계정으로)": "{0} · pick the trip file (if it isn't listed, close and use another account)",
+  "{0} 안에서는 열 수 없습니다": "This can't be opened inside {0}",
+  "{0} 안의 브라우저에서는 Google 로그인과 파일 선택이 막혀 오류가 납니다. 휴대폰 기본 브라우저(사파리·크롬)에서 이 링크를 열어 주세요.": "Google sign-in and file picking are blocked in {0}'s built-in browser. Open this link in your phone's browser (Safari or Chrome).",
+  "기본 브라우저로 열기": "Open in browser",
+  "링크 복사": "Copy link",
+  "링크를 복사했습니다. 사파리나 크롬 주소창에 붙여 넣으세요": "Link copied. Paste it into Safari or Chrome.",
+  "오른쪽 위·아래의 ⋯ 메뉴에서 'Safari로 열기' 또는 '다른 브라우저로 열기'를 눌러도 됩니다.": "You can also tap 'Open in Safari' or 'Open in browser' from the ⋯ menu.",
+  "초대 메일을 받은 Google 계정을 고르세요. ": "Choose the Google account that received the invitation. ",
 }

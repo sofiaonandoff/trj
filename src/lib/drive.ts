@@ -1,4 +1,4 @@
-import { tr } from '../i18n'
+import { lang, tr } from '../i18n'
 import { useSyncExternalStore } from 'react'
 import { useStore } from '../store'
 import type { DriveLink, Trip } from '../types'
@@ -611,14 +611,14 @@ function loadPicker(): Promise<PickerNS> {
   return pickerPromise
 }
 
-async function pickSharedFile(fileId: string): Promise<boolean> {
+async function pickSharedFile(fileId: string, account?: string): Promise<boolean> {
   const p = await loadPicker()
   return new Promise((resolve) => {
     const view = new p.DocsView(p.ViewId.DOCS)
     view.setFileIds(fileId); view.setMode(p.DocsViewMode.LIST); view.setIncludeFolders(false)
     const b = new p.PickerBuilder()
     b.addView(view); b.setOAuthToken(token!.value); b.setDeveloperKey(API_KEY); b.setAppId(APP_ID)
-    b.setLocale('ko'); b.setTitle(tr('함께 편집할 여행 파일을 선택하세요')); b.setOrigin(location.origin); b.enableFeature(p.Feature.NAV_HIDDEN)
+    b.setLocale(lang === 'en' ? 'en' : 'ko'); b.setTitle(account ? tr('{0} 계정 · 여행 파일을 고르세요 (안 보이면 닫고 다른 계정으로)', account) : tr('함께 편집할 여행 파일을 선택하세요')); b.setOrigin(location.origin); b.enableFeature(p.Feature.NAV_HIDDEN)
     b.setCallback((d: { action: string; docs?: { id: string }[] }) => {
       if (d.action === p.Action.PICKED) resolve(Boolean(d.docs?.some((x) => x.id === fileId)))
       else if (d.action === p.Action.CANCEL) resolve(false)
@@ -638,7 +638,8 @@ export async function openSharedTrip(fileId: string, switchAccount = false): Pro
   setMeta({ connected: true })
   let meta = await remoteMeta(fileId)
   if (!meta && sharingConfigured) {
-    if (!(await pickSharedFile(fileId))) return null
+    // 고르는 화면 제목에 지금 계정을 보여 준다: '문서가 없습니다'면 초대받지 않은 계정이라는 걸 바로 알게
+    if (!(await pickSharedFile(fileId, await whoAmI()))) return null
     meta = await remoteMeta(fileId)
   }
   if (!meta) throw new Error(tr('이 여행을 열 권한이 없습니다. 초대받은 Google 계정으로 로그인했는지 확인하세요'))

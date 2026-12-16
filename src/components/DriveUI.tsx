@@ -6,6 +6,7 @@ import {
   restoreBackup, sharingConfigured, startSharing, syncNow, tokenValid, useDriveStatus, whoAmI, type Backup, type Editor,
 } from '../lib/drive'
 import { parseTripFile } from '../lib/share'
+import { externalUrl, inAppName } from '../lib/inApp'
 import { useStore } from '../store'
 import type { Trip } from '../types'
 import { LangButton, Logo, Sheet, copy, go, toast } from './ui'
@@ -169,6 +170,13 @@ export function JoinPage({ fileId }: { fileId: string }) {
   const [error, setError] = useState('')
   const [account, setAccount] = useState<string | null>(null)
   // 이 기기에 이미 있는 여행의 (예전) 초대 링크: 초대 화면 없이 여행으로 가고, 로그인이 살아 있으면 최신 내용을 받는다
+  const app = inAppName()
+  // 카카오톡 등 앱 안 브라우저: 한 번은 바로 기본 브라우저로 넘긴다 (안 넘어가면 아래 안내)
+  useEffect(() => {
+    if (!app) return
+    const ext = externalUrl(location.href)
+    if (ext && !sessionStorage.getItem('trj-ext-tried')) { sessionStorage.setItem('trj-ext-tried', '1'); location.href = ext }
+  }, [app])
   const known = useStore((s) => s.trips.find((t) => t.drive?.fileId === fileId || t.drive?.joinedFrom === fileId))
   useEffect(() => {
     if (known) {
@@ -198,9 +206,20 @@ export function JoinPage({ fileId }: { fileId: string }) {
         <h1>{tr('함께 짜는 여행에 초대받았습니다')}</h1>
       </header>
       <main className="pad stack" style={{ paddingTop: 24, paddingBottom: 40 }}>
-        <p className="mute">{tr('초대받은 Google 계정으로 열면 일정·항공편·예산·준비물을 동행과 함께 고칠 수 있습니다. Google 화면이 뜨면 초대받은 여행 파일을 한 번 선택하세요. TRJ는 그 파일에만 접근합니다.')}</p>
+        <p className="mute">{tr('초대 메일을 받은 Google 계정을 고르세요. ')}{tr('초대받은 Google 계정으로 열면 일정·항공편·예산·준비물을 동행과 함께 고칠 수 있습니다. Google 화면이 뜨면 초대받은 여행 파일을 한 번 선택하세요. TRJ는 그 파일에만 접근합니다.')}</p>
+        {app && (
+          <div className="panel" style={{ margin: 0 }} role="alert">
+            <h2>{tr('{0} 안에서는 열 수 없습니다', app)}</h2>
+            <p className="hint" style={{ marginTop: 0 }}>{tr('{0} 안의 브라우저에서는 Google 로그인과 파일 선택이 막혀 오류가 납니다. 휴대폰 기본 브라우저(사파리·크롬)에서 이 링크를 열어 주세요.', app)}</p>
+            <div className="stack" style={{ marginTop: 12, gap: 8 }}>
+              {externalUrl(location.href) && <a className="btn btn-primary" href={externalUrl(location.href)}>{tr('기본 브라우저로 열기')}</a>}
+              <button className="btn btn-ghost" onClick={() => copy(location.href, tr('링크를 복사했습니다. 사파리나 크롬 주소창에 붙여 넣으세요'))}>{tr('링크 복사')}</button>
+              {!externalUrl(location.href) && <small className="hint">{tr('오른쪽 위·아래의 ⋯ 메뉴에서 \'Safari로 열기\' 또는 \'다른 브라우저로 열기\'를 눌러도 됩니다.')}</small>}
+            </div>
+          </div>
+        )}
         {driveConfigured && sharingConfigured
-          ? <button className="btn btn-primary btn-block" disabled={busy} onClick={() => open()}>{busy ? tr('여는 중') : tr('Google 계정으로 열기')}</button>
+          ? <button className={`btn ${app ? 'btn-ghost' : 'btn-primary'} btn-block`} disabled={busy} onClick={() => open(!tokenValid())}>{busy ? tr('여는 중') : tr('Google 계정으로 열기')}</button>
           : <p className="parsed miss">{tr('이 TRJ에는 Google 연결 설정이 없어 초대 링크를 열 수 없습니다.')}</p>}
         {error && <p className="parsed miss">{error}</p>}
         {account !== null && (
