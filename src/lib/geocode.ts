@@ -117,11 +117,13 @@ const kakaoCat = (group: string, kind: string, name: string): Category => {
  * 카카오맵으로 찾는다 (서버 /api/places). 한국의 작은 가게·체육관은 OpenStreetMap에 거의 없다 (부산 웨이브락 클라이밍 서면점·남천점).
  * 서버에 키가 없거나 실패하면 빈 목록
  */
+/** 마지막 카카오 검색 결과: 꺼져 있음(키 없음)·거절(키·카카오맵 설정)·오류. 검색 화면에 안내를 띄운다 */
+export let kakaoState: 'ok' | 'off' | 'refused' | 'error' | undefined
 async function searchKakao(q: string, near?: Anchor, signal?: AbortSignal): Promise<GeoResult[]> {
   try {
     const res = await fetch('/api/places', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ q, lat: near?.lat, lng: near?.lng }), signal })
-    if (!res.ok) return []
-    const j = (await res.json()) as { places?: { name: string; detail: string; lat: number; lng: number; kind: string; group: string }[] }
+    const j = (await res.json().catch(() => ({}))) as { off?: boolean; code?: number; places?: { name: string; detail: string; lat: number; lng: number; kind: string; group: string }[] }
+    kakaoState = j.off ? 'off' : !res.ok ? (j.code === 401 || j.code === 403 ? 'refused' : 'error') : 'ok'
     return (j.places ?? []).map((p) => ({ name: p.name, detail: [p.kind, p.detail].filter(Boolean).join(' · '), lat: p.lat, lng: p.lng, country: '대한민국', category: kakaoCat(p.group, p.kind, p.name) }))
   } catch (e) {
     if ((e as Error).name === 'AbortError') throw e

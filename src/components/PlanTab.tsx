@@ -10,7 +10,7 @@ import { CATEGORY, destination } from '../data/destinations'
 import { aiMessage, aiSuggest } from '../lib/ai'
 import { legOf } from '../lib/legs'
 import { flightMinutes, isComplete, parseFlightText } from '../lib/flight'
-import { localizeResults, searchPlaces, type GeoResult } from '../lib/geocode'
+import { kakaoState, localizeResults, searchPlaces, type GeoResult } from '../lib/geocode'
 import { poiToPlace, retime, shortest, suggestions } from '../lib/planner'
 import { arc, dateRange, distLabel, fmtDur, fromMin, haptic, km, md, toMin, today, uid, weekday, won, wonShort } from '../lib/util'
 import { putFlight, removePlace, syncPlaceCost, useStore } from '../store'
@@ -309,6 +309,8 @@ function nearestLeg(trip: Trip, leg: { city: string; lat?: number; lng?: number 
   return cands.reduce((best, l) => (km(l, p) < km(best, p) ? l : best), cands[0] ?? leg)
 }
 
+const inKoreaTrip = (t: Trip) => [t, ...(t.legs ?? [])].some((l) => l.lat > 33 && l.lat < 38.7 && l.lng > 124.5 && l.lng < 131)
+
 /* ── 장소 추가 ── */
 type AddMode = 'search' | 'ai' | 'ai-auto' | 'pick'
 
@@ -460,6 +462,9 @@ function AddPlaceSheet({ open, initial, onClose, trip, di }: { open: boolean; in
               ))}
             </div>
           ) : <p className="hint">{tr('찾은 곳이 없습니다. 현지 표기나 영어 이름으로도 입력해 보세요.')}</p>)}
+          {results && kakaoState && kakaoState !== 'ok' && inKoreaTrip(trip) && (
+            <p className="hint">{kakaoState === 'off' ? tr('카카오맵 검색이 아직 꺼져 있어 한국의 작은 가게는 잘 안 나옵니다 (서버에 카카오 키 없음).') : kakaoState === 'refused' ? tr('카카오가 검색을 거절했습니다. 카카오 개발자 앱에서 카카오맵 사용을 켜야 합니다.') : tr('카카오맵 검색에 잠시 문제가 있습니다.')}</p>
+          )}
           {!results && !error && !manual && <p className="hint">{tr('가게·명소 이름을 두 글자 이상 입력하세요. OpenStreetMap에서 찾습니다.')}</p>}
           {manual ? (
             <div className="panel stack" style={{ marginTop: 12, gap: 10 }}>

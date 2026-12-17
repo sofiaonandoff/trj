@@ -774,4 +774,7 @@ export const EN: Record<string, string> = {
   "{0}일차에 추가": "Add to day {0}",
   "「{0}」 직접 추가": "Add “{0}” yourself",
   "검색에 없으면 직접 추가": "Not found? Add it yourself",
+  "카카오맵 검색이 아직 꺼져 있어 한국의 작은 가게는 잘 안 나옵니다 (서버에 카카오 키 없음).": "Kakao Map search is off, so small shops in Korea may not show up (no Kakao key on the server).",
+  "카카오가 검색을 거절했습니다. 카카오 개발자 앱에서 카카오맵 사용을 켜야 합니다.": "Kakao refused the search. Kakao Map needs to be turned on in the Kakao developer app.",
+  "카카오맵 검색에 잠시 문제가 있습니다.": "Kakao Map search is having trouble right now.",
 }

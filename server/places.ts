@@ -35,7 +35,11 @@ export async function handlePlaces(body: unknown, env: PlacesEnv): Promise<Place
   const u = new URL('https://dapi.kakao.com/v2/local/search/keyword.json')
   u.search = new URLSearchParams({ query: q, size: '15', sort: 'accuracy', ...(near ? { x: String(lng), y: String(lat) } : {}) }).toString()
   const res = await fetch(u, { headers: { Authorization: `KakaoAK ${key}` } })
-  if (!res.ok) return { status: 502, json: { error: 'upstream', code: res.status } }
+  if (!res.ok) {
+    // 카카오가 거절한 이유를 그대로 (예: 카카오맵 서비스를 켜지 않은 앱 → 403 'disabled OPEN_MAP_AND_LOCAL service')
+    const why = await res.json().catch(() => ({})) as { msg?: string; message?: string; errorType?: string }
+    return { status: 502, json: { error: 'upstream', code: res.status, message: why.message ?? why.msg ?? why.errorType ?? '' } }
+  }
   const docs = ((await res.json()) as { documents?: Doc[] }).documents ?? []
   const places: KPlace[] = docs.map((d) => ({
     name: d.place_name,
@@ -46,4 +50,16 @@ export async function handlePlaces(body: unknown, env: PlacesEnv): Promise<Place
   })).filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng))
   if (kv) await kv.put(cacheKey, JSON.stringify(places), { expirationTtl: TTL }).catch(() => undefined)
   return { status: 200, json: { places } }
+}
+
+/** 설정 확인 (GET /api/places?check): 키가 있는지, 카카오가 받아 주는지. 키 값은 보여 주지 않는다 */
+export async function checkPlaces(env: PlacesEnv): Promise<PlacesResult> {
+  if (!env.KAKAO_REST_KEY) return { status: 200, json: { key: false, hint: 'Cloudflare Pages 설정 → 변수 및 비밀에 KAKAO_REST_KEY를 넣고 다시 배포하세요' } }
+  const r = await handlePlaces({ q: '부산역' }, { KAKAO_REST_KEY: env.KAKAO_REST_KEY })
+  const j = r.json as { places?: unknown[]; code?: number; message?: string }
+  if (r.status === 200) return { status: 200, json: { key: true, ok: true, sample: (j.places?.length ?? 0) } }
+  return { status: 200, json: { key: true, ok: false, kakao: j.code, message: j.message,
+    hint: j.code === 401 ? 'REST API 키가 맞지 않습니다. 카카오 개발자 사이트의 앱 키 → REST API 키를 다시 복사해 넣으세요'
+      : j.code === 403 ? '카카오 개발자 사이트 → 내 애플리케이션 → 이 앱 → 제품 설정(또는 앱 설정)에서 카카오맵을 사용(ON)으로 바꾸세요'
+      : '잠시 뒤 다시 확인하세요' } }
 }
