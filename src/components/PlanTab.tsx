@@ -3,7 +3,7 @@ import { ALL, currentGroup, groupOf, useGroupView, visibleIn } from '../lib/grou
 import GroupPicker, { GroupTabs, GroupTag } from './GroupPicker'
 import { tx, useTranslations } from '../lib/translate'
 import { Reorder, useDragControls } from 'framer-motion'
-import { BedDouble, Camera, Check, Clock, ExternalLink, GripVertical, MapPin, Plane, Plus, Route, Search, Sparkles, Trash2 } from 'lucide-react'
+import { BedDouble, Camera, Check, Clock, ExternalLink, GripVertical, MapPin, Pencil, Plane, Plus, Route, Search, Sparkles, Trash2 } from 'lucide-react'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { CORE_AIRPORTS, airlineOf, airport } from '../data/airports'
 import { CATEGORY, destination } from '../data/destinations'
@@ -336,6 +336,30 @@ function AddPlaceSheet({ open, initial, onClose, trip, di }: { open: boolean; in
   const [results, setResults] = useState<GeoResult[]>()
   const [error, setError] = useState('')
   const picks = useMemo(() => (dest && open ? suggestions(dest, trip, di) : []), [dest, trip, di, open])
+  // 검색으로 못 찾는 곳: 이름·종류·주소를 직접 넣어 추가
+  const [manual, setManual] = useState<{ name: string; category: Category; address: string }>()
+  const [manualBusy, setManualBusy] = useState(false)
+  useEffect(() => { if (!open) setManual(undefined) }, [open])
+  const addManual = async () => {
+    if (!manual?.name.trim() || manualBusy) return
+    const name = manual.name.trim(), address = manual.address.trim()
+    // 위치: 주소가 있으면 그 주소로 찾고, 없거나 못 찾으면 그 날 바로 앞 장소 자리(없으면 도시 중심)에 둔다
+    let at: { lat: number; lng: number } | undefined
+    if (address) {
+      setManualBusy(true)
+      for (const query of [...new Set([address, address.replace(/^\s*\d+[\w/-]*\s+/, '')])]) {
+        const hits = (await searchPlaces(query, leg, undefined, trip.legs ?? []).catch(() => [])).filter((x) => !x.airport)
+        const hit = /,/.test(query) ? hits[0] : hits.find((x) => km(leg, x) <= 150)
+        if (hit) { at = hit; break }
+      }
+      setManualBusy(false)
+    }
+    const prev = [...(trip.days[di]?.items ?? [])].reverse().find((p) => p.lat || p.lng)
+    const pos = at ?? (prev ? { lat: prev.lat, lng: prev.lng } : leg.lat != null && leg.lng != null ? { lat: leg.lat, lng: leg.lng } : { lat: trip.lat, lng: trip.lng })
+    add({ id: uid(), name, lat: pos.lat, lng: pos.lng, category: manual.category, duration: 60, address: address || undefined })
+    if (!at) toast(address ? tr('주소로 위치를 찾지 못해 {0} 근처에 두었습니다. 장소를 눌러 위치를 고를 수 있습니다', prev?.name ?? leg.city) : tr('위치는 {0} 근처로 두었습니다. 장소를 눌러 정확한 위치를 고를 수 있습니다', prev?.name ?? leg.city))
+    setManual(undefined); setQ(''); setResults(undefined)
+  }
 
   useEffect(() => {
     if (q.trim().length < 2) { setResults(undefined); return }
@@ -436,7 +460,31 @@ function AddPlaceSheet({ open, initial, onClose, trip, di }: { open: boolean; in
               ))}
             </div>
           ) : <p className="hint">{tr('찾은 곳이 없습니다. 현지 표기나 영어 이름으로도 입력해 보세요.')}</p>)}
-          {!results && !error && <p className="hint">{tr('가게·명소 이름을 두 글자 이상 입력하세요. OpenStreetMap에서 찾습니다.')}</p>}
+          {!results && !error && !manual && <p className="hint">{tr('가게·명소 이름을 두 글자 이상 입력하세요. OpenStreetMap에서 찾습니다.')}</p>}
+          {manual ? (
+            <div className="panel stack" style={{ marginTop: 12, gap: 10 }}>
+              <label className="field"><span>{tr('이름')}</span>
+                <input autoFocus value={manual.name} placeholder={tr('예: 웨이브락 서면점')} onChange={(e) => setManual({ ...manual, name: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && addManual()} />
+              </label>
+              <div className="chips" aria-label={tr('종류')}>
+                {CATS.map((c) => (
+                  <button key={c} className="chip" aria-pressed={manual.category === c}
+                    onClick={() => setManual({ ...manual, category: c })}>{CATEGORY[c].label}</button>
+                ))}
+              </div>
+              <label className="field"><span>{tr('주소 (선택)')}</span>
+                <input value={manual.address} autoComplete="street-address" placeholder={tr('있으면 지도 위치를 이 주소로 찾습니다')} onChange={(e) => setManual({ ...manual, address: e.target.value })} />
+              </label>
+              <span style={{ display: 'flex', gap: 8 }}>
+                <button className="btn btn-ghost" onClick={() => setManual(undefined)}>{tr('취소')}</button>
+                <button className="btn btn-primary" style={{ flex: 1 }} disabled={!manual.name.trim() || manualBusy} onClick={addManual}>{manualBusy ? tr('위치 찾는 중') : tr('{0}일차에 추가', di + 1)}</button>
+              </span>
+            </div>
+          ) : (
+            <button className="btn btn-ghost btn-block" style={{ marginTop: 12 }} onClick={() => setManual({ name: q.trim(), category: 'sight', address: '' })}>
+              <Pencil size={16} />{results && !results.length ? tr('「{0}」 직접 추가', q.trim()) : tr('검색에 없으면 직접 추가')}
+            </button>
+          )}
         </>
       )}
     </Sheet>

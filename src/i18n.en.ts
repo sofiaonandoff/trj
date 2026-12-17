@@ -767,4 +767,11 @@ export const EN: Record<string, string> = {
   "이 계정은 아직 초대되지 않았습니다. 이 계정으로 참여를 요청하면 여행 주인의 TRJ에 요청이 뜨고, 주인이 허용하면 편집 권한이 생기고 동행으로 등록됩니다.": "This account hasn't been invited yet. Ask to join with it and the request shows up in the trip owner's TRJ. Once they allow it, you get edit access and are added as a companion.",
   "여행 파일을 찾지 못했습니다": "Couldn't find the trip file",
   "이메일 없이 링크만 보내도 됩니다. 받은 사람이 자기 Google 계정으로 참여를 요청하면 여행 화면 위에 요청이 뜨고, 허용을 누르면 편집 권한을 주고 동행으로 넣습니다.": "You can send just the link, no email needed. When someone asks to join with their Google account, the request shows at the top of the trip screen. Tap Allow to give them edit access and add them as a companion.",
+  "주소로 위치를 찾지 못해 {0} 근처에 두었습니다. 장소를 눌러 위치를 고를 수 있습니다": "Couldn't find that address, so it's placed near {0}. Tap the place to set its location.",
+  "위치는 {0} 근처로 두었습니다. 장소를 눌러 정확한 위치를 고를 수 있습니다": "Placed near {0}. Tap the place to set its exact location.",
+  "예: 웨이브락 서면점": "e.g. Corner Café",
+  "있으면 지도 위치를 이 주소로 찾습니다": "If given, the map location is found from this address",
+  "{0}일차에 추가": "Add to day {0}",
+  "「{0}」 직접 추가": "Add “{0}” yourself",
+  "검색에 없으면 직접 추가": "Not found? Add it yourself",
 }
