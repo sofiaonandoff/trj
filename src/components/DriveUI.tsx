@@ -6,7 +6,7 @@ import {
   restoreBackup, sharingConfigured, startSharing, syncNow, tokenValid, useDriveStatus, whoAmI, type Backup, type Editor,
 } from '../lib/drive'
 import { parseTripFile } from '../lib/share'
-import { externalUrl, inAppName } from '../lib/inApp'
+import { externalUrl, inAppName, openOutsideLabel } from '../lib/inApp'
 import { useStore } from '../store'
 import type { Trip } from '../types'
 import { LangButton, Logo, Sheet, copy, go, toast } from './ui'
@@ -172,12 +172,6 @@ export function JoinPage({ fileId, title }: { fileId: string; title?: string }) 
   // 링크로 참여 요청을 보낸 상태: 주인 앱이 공유하면 'shared'
   const [join, setJoin] = useState<{ status: 'pending' | 'shared' | 'denied'; email?: string }>()
   const app = inAppName()
-  // 카카오톡 등 앱 안 브라우저: 한 번은 바로 기본 브라우저로 넘긴다 (안 넘어가면 아래 안내)
-  useEffect(() => {
-    if (!app) return
-    const ext = externalUrl(location.href)
-    if (ext && !sessionStorage.getItem('trj-ext-tried')) { sessionStorage.setItem('trj-ext-tried', '1'); location.href = ext }
-  }, [app])
   const known = useStore((s) => s.trips.find((t) => t.drive?.fileId === fileId || t.drive?.joinedFrom === fileId))
   useEffect(() => {
     if (known) {
@@ -227,7 +221,7 @@ export function JoinPage({ fileId, title }: { fileId: string; title?: string }) 
             <h2>{tr('{0} 안에서는 열 수 없습니다', app)}</h2>
             <p className="hint" style={{ marginTop: 0 }}>{tr('{0} 안의 브라우저에서는 Google 로그인과 파일 선택이 막혀 오류가 납니다. 휴대폰 기본 브라우저(사파리·크롬)에서 이 링크를 열어 주세요.', app)}</p>
             <div className="stack" style={{ marginTop: 12, gap: 8 }}>
-              {externalUrl(location.href) && <a className="btn btn-primary" href={externalUrl(location.href)}>{tr('기본 브라우저로 열기')}</a>}
+              {externalUrl(location.href) && <a className="btn btn-primary" href={externalUrl(location.href)}>{tr(openOutsideLabel())}</a>}
               <button className="btn btn-ghost" onClick={() => copy(location.href, tr('링크를 복사했습니다. 사파리나 크롬 주소창에 붙여 넣으세요'))}>{tr('링크 복사')}</button>
               {!externalUrl(location.href) && <small className="hint">{tr('오른쪽 위·아래의 ⋯ 메뉴에서 \'Safari로 열기\' 또는 \'다른 브라우저로 열기\'를 눌러도 됩니다.')}</small>}
             </div>

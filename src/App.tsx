@@ -11,6 +11,7 @@ import TripPage from './components/TripPage'
 import { Toast, UpdateBar, go, toast, useRoute } from './components/ui'
 import { initDrive, setJoinNotifier } from './lib/drive'
 import { decodeTrip } from './lib/share'
+import { externalUrl, inAppName, openOutsideLabel } from './lib/inApp'
 import { useStore } from './store'
 
 export default function App() {
@@ -54,5 +55,15 @@ export default function App() {
   else if (route.startsWith('/v/')) page = <ViewPage key={route} source={`k/${route.slice('/v/'.length)}`} />
   else if (route.startsWith('/view/')) page = <ViewPage key={route} source={route.slice('/view/'.length)} />
 
-  return <>{page}<Toast /><UpdateBar /></>
+  // 카카오톡 등 앱 안 브라우저에서 열렸는데 밖으로 넘어가지 않았으면 (초대 화면은 자체 안내가 있다)
+  const app = inAppName(), ext = app && !route.startsWith('/join/') ? externalUrl(location.href) : undefined
+  return <>
+    {ext && (
+      <div className="access-bar" role="status" style={{ position: 'sticky', top: 0, zIndex: 50 }}>
+        <p>{tr('{0} 안에서는 Google 로그인과 사진 저장이 막힐 수 있습니다.', app!)}</p>
+        <a className="btn btn-primary" href={ext}>{tr(openOutsideLabel())}</a>
+      </div>
+    )}
+    {page}<Toast /><UpdateBar />
+  </>
 }

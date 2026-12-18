@@ -5,9 +5,13 @@ import App from './App'
 import { loadWorldAirports } from './data/airports'
 import { lang } from './i18n'
 import { startUpdates } from './lib/appUpdate'
+import { leaveInApp, restoreRoute } from './lib/inApp'
 import './styles.css'
 
 document.documentElement.lang = lang
+// 크롬으로 넘어오며 ?r= 로 옮긴 화면 경로를 되돌리고, 카카오톡 등 앱 안 브라우저면 밖의 브라우저(안드로이드는 크롬)로 넘긴다
+restoreRoute()
+leaveInApp()
 // 홈 화면 앱도 새 배포를 받게 (새 버전 확인·적용)
 startUpdates()
 // '앱 새로 받기'가 붙인 ?v= 꼬리는 주소에서 지운다

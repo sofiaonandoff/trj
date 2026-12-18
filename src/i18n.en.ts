@@ -792,4 +792,6 @@ export const EN: Record<string, string> = {
   "출발역": "From station",
   "도착역": "To station",
   "{0} 걸립니다": "Takes {0}",
+  "크롬으로 열기": "Open in Chrome",
+  "{0} 안에서는 Google 로그인과 사진 저장이 막힐 수 있습니다.": "Google sign-in and saving photos may be blocked inside {0}.",
 }
