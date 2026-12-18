@@ -15,6 +15,8 @@ export interface GeoResult {
   category: Category
   /** 앱에 들어 있는 공항 목록에서 찾은 결과 */
   airport?: string
+  /** 나라·지역·도시·섬 같은 '여행지'인가 (여행지 고르기에서 가게보다 먼저) */
+  area?: boolean
 }
 
 const guess = (cls: string, type: string): Category => {
@@ -59,7 +61,11 @@ export function searchAirports(q: string): GeoResult[] {
 type Row = {
   name?: string; display_name: string; lat: string; lon: string; category?: string; type?: string
   address?: { country?: string }; namedetails?: Record<string, string>
+  addresstype?: string; place_rank?: number
 }
+
+/** 나라·주·도시·마을·섬·군도 (OSM 장소 종류) */
+const AREA = /^(country|state|region|province|county|city|town|village|municipality|island|islet|archipelago|district)$/
 
 /**
  * OpenStreetMap Nominatim으로 장소를 찾는다. near가 있으면 그 주변 결과를 먼저 보여 준다.
@@ -69,10 +75,12 @@ type Row = {
  * 두 번째 검색 (Photon, OpenStreetMap): 쓰는 중인 낱말('shelly bea')도 찾고 오타에 너그럽다.
  * 여행 구간 근처를 먼저. 실패하면 빈 목록 (Nominatim 결과만 쓴다)
  */
-async function searchPhoton(q: string, near?: { lat: number; lng: number }, signal?: AbortSignal): Promise<GeoResult[]> {
+async function searchPhoton(q: string, near?: { lat: number; lng: number }, signal?: AbortSignal, layers?: string[]): Promise<GeoResult[]> {
   try {
     const u = new URL('https://photon.komoot.io/api/')
     u.search = new URLSearchParams({ q, limit: '8', ...(lang === 'en' ? { lang: 'en' } : {}), ...(near ? { lat: String(near.lat), lon: String(near.lng), location_bias_scale: '0.3' } : {}) }).toString()
+    // 여행지 고르기: 나라·주·도시만
+    for (const l of layers ?? []) u.searchParams.append('layer', l)
     const res = await fetch(u, { signal })
     if (!res.ok) return []
     type F = { geometry: { coordinates: [number, number] }; properties: Record<string, string | undefined> }
@@ -80,7 +88,7 @@ async function searchPhoton(q: string, near?: { lat: number; lng: number }, sign
     return (j.features ?? []).filter((f) => f.properties.name && f.geometry?.coordinates).map((f): GeoResult => {
       const p = f.properties
       const place = [p.district ?? p.locality, p.city ?? p.county, p.state].filter((x, i, a): x is string => Boolean(x) && a.indexOf(x) === i)
-      return { name: p.name!, detail: place.slice(0, 3).join(', '), lat: f.geometry.coordinates[1], lng: f.geometry.coordinates[0], country: p.country ?? '', category: categoryByName(p.name!) ?? guess(p.osm_key ?? '', p.osm_value ?? '') }
+      return { name: p.name!, detail: place.slice(0, 3).join(', '), lat: f.geometry.coordinates[1], lng: f.geometry.coordinates[0], country: p.country ?? '', category: categoryByName(p.name!) ?? guess(p.osm_key ?? '', p.osm_value ?? ''), area: Boolean(layers) || AREA.test(p.type ?? '') || (p.osm_key === 'place' && AREA.test(p.osm_value ?? '')) }
     })
   } catch (e) {
     if ((e as Error).name === 'AbortError') throw e
@@ -89,7 +97,12 @@ async function searchPhoton(q: string, near?: { lat: number; lng: number }, sign
 }
 
 /** 같은 곳인가 (이름이 같고 300m 안) */
-const samePlace = (a: GeoResult, b: GeoResult) => Math.abs(a.lat - b.lat) < 0.003 && Math.abs(a.lng - b.lng) < 0.004 && norm(a.name) === norm(b.name)
+/** 같은 곳: 이름이 같고 가까우면. 나라·도시는 검색 서버마다 가운데 점이 달라 넓게 (0.5도 ≈ 50km) */
+const samePlace = (a: GeoResult, b: GeoResult) => {
+  if (norm(a.name) !== norm(b.name)) return false
+  const d = a.area || b.area ? 0.5 : 0.003
+  return Math.abs(a.lat - b.lat) < d && Math.abs(a.lng - b.lng) < d * 1.3
+}
 
 /**
  * 장소 검색: Nominatim(정확한 이름, 한국어 이름)과 Photon(쓰는 중인 낱말, 오타)을 함께 묻고 합친다.
@@ -140,11 +153,14 @@ const kmBetween = (a: Anchor, b: Anchor) => {
  * 지금 날짜의 구간(near)만 보면 같은 이름이 많은 쪽(뉴질랜드의 Shelly Beach들)이 결과를 다 채워서,
  * 다른 구간 근처도 함께 찾아 섞는다. 순서: 지금 구간 근처 → 다른 구간 근처 → 그 밖
  */
-export async function searchPlaces(q: string, near?: Anchor, signal?: AbortSignal, others: Anchor[] = []): Promise<GeoResult[]> {
+/** opts.areas: 여행지 고르기 — 나라·도시·섬을 먼저 보이고 카카오(가게) 검색은 쓰지 않는다 */
+export async function searchPlaces(q: string, near?: Anchor, signal?: AbortSignal, others: Anchor[] = [], opts: { areas?: boolean } = {}): Promise<GeoResult[]> {
   const far = near ? others.filter((o, i) => kmBetween(o, near) > 150 && others.findIndex((x) => kmBetween(x, o) < 150) === i).slice(0, 3) : []
   // 한국 구간이 있거나(지금·다른 구간), 한글로 찾으면 카카오맵도 함께. 한국 장소는 카카오 결과를 먼저
-  const korea = [near, ...far].find(inKorea) ?? (/[가-힣]/.test(q) && !near ? undefined : null)
-  const runs = [searchNominatim(q, near, signal), searchPhoton(q, near, signal), ...far.flatMap((o) => [searchNominatim(q, o, signal), searchPhoton(q, o, signal)])]
+  // 위치 없이 한글로 찾을 때(여행지 고르기 등)는 카카오를 부르지 않는다: '모리셔스'로 한국의 같은 이름 가게가 앞을 채웠다
+  const korea = opts.areas ? null : [near, ...far].find(inKorea) ?? null
+  const runs = [searchNominatim(q, near, signal), searchPhoton(q, near, signal), ...far.flatMap((o) => [searchNominatim(q, o, signal), searchPhoton(q, o, signal)]),
+    ...(opts.areas ? [searchPhoton(q, near, signal, ['country', 'state', 'city', 'county', 'district'])] : [])]
   const kakao = korea !== null ? searchKakao(q, korea, signal) : Promise.resolve([])
   const [got, kr] = await Promise.all([Promise.allSettled(runs), kakao.catch((e) => { if ((e as Error).name === 'AbortError') throw e; return [] as GeoResult[] })])
   const [a, b] = got
@@ -159,13 +175,15 @@ export async function searchPlaces(q: string, near?: Anchor, signal?: AbortSigna
     const head = [...merged.filter((p) => rank(p) < 0), ...groups[0].slice(0, 5), ...groups.slice(1).flatMap((g) => g.slice(0, 3))]
     return [...head, ...merged.filter((p) => !head.includes(p))]
   }
-  const all = (anchors.length > 1 ? order() : merged).slice(0, anchors.length > 1 ? 12 : 10)
+  const ordered = anchors.length > 1 ? order() : merged
+  // 여행지 고르기: 나라·도시·섬을 먼저 (검색 서버의 순서는 그대로 두고 같은 무리 안에서)
+  const all = (opts.areas ? [...ordered.filter((p) => p.area), ...ordered.filter((p) => !p.area)] : ordered).slice(0, anchors.length > 1 ? 12 : 10)
   if (!all.length && a.status === 'rejected' && b.status !== 'fulfilled') throw a.reason
   if (all.length || !/[가-힣]/.test(q)) return all
   // 한글 이름으로는 지도에 없는 외국 장소: 영어로 옮겨 다시 찾는다
   const { translateTexts } = await import('./translate')
   const [en] = await translateTexts([q], 'en').catch(() => [q])
-  return en && en !== q && !/[가-힣]/.test(en) ? searchPlaces(en, near, signal, others) : all
+  return en && en !== q && !/[가-힣]/.test(en) ? searchPlaces(en, near, signal, others, opts) : all
 }
 
 async function searchNominatim(q: string, near?: { lat: number; lng: number }, signal?: AbortSignal): Promise<GeoResult[]> {
@@ -184,6 +202,7 @@ async function searchNominatim(q: string, near?: { lat: number; lng: number }, s
       name, local: local && local !== name ? local : undefined,
       detail: parts.slice(1, 4).join(', '), lat: Number(r.lat), lng: Number(r.lon),
       country: r.address?.country ?? '', category: categoryByName(r.name ?? r.display_name) ?? guess(r.category ?? '', r.type ?? ''),
+      area: AREA.test(r.addresstype ?? '') || (r.category === 'place' && AREA.test(r.type ?? '')) || (r.category === 'boundary' && (r.place_rank ?? 99) <= 16),
     }
   })
   // 앱이 아는 공항은 맨 위에, 같은 공항이 검색 결과에 또 나오면 빼낸다

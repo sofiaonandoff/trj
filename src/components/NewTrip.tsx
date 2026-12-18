@@ -45,7 +45,7 @@ export default function NewTrip() {
     if (q.trim().length < 2) { setResults(undefined); return }
     const ac = new AbortController()
     const id = setTimeout(() => {
-      searchPlaces(q, undefined, ac.signal).then((all) => {
+      searchPlaces(q, undefined, ac.signal, [], { areas: true }).then((all) => {
         const r = all.filter((x) => !x.airport)
         setResults(r); setSearchError('')
         localizeResults(r).then((l) => { if (!ac.signal.aborted && l !== r) setResults(l) })
