@@ -4,10 +4,10 @@ import { persist } from 'zustand/middleware'
 import { DESTINATIONS, destination, type Destination } from './data/destinations'
 import { cityLabel, legEnds, newLegId } from './lib/legs'
 import { defaultChecklist, fitAfterArrival, planTrip, type Pace } from './lib/planner'
-import { airport } from './data/airports'
 import { defaultBase } from './data/currencies'
 import { addDays, dateRange, today, uid } from './lib/util'
 import { stamp } from './lib/merge'
+import { endpoint } from './lib/flight'
 import type { Category, Day, DriveLink, ExpenseCategory, Flight, Leg, Place, Stay, Trip } from './types'
 
 export const MEMBER_COLORS = ['#2F5D57', '#B0603A', '#5C7F4E', '#96506A', '#5E5A86', '#8A6A48']
@@ -143,7 +143,7 @@ export function putFlight(t: Trip, f: Flight): { moved: number; nextDay: number 
   if (f.depDate < t.start) t.start = f.depDate
   if (f.arrDate > t.end) t.end = f.arrDate
   syncDays(t)
-  return fitAfterArrival(t, f, airport(f.to))
+  return fitAfterArrival(t, f, endpoint(f, 'to'), f.mode === 'train' ? 10 : undefined)
 }
 
 export interface LegInput { dest?: Destination; city: string; country?: string; lat?: number; lng?: number; start: string; end: string }

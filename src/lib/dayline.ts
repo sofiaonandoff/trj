@@ -1,4 +1,5 @@
-import { airport, type Airport } from '../data/airports'
+import { type Airport } from '../data/airports'
+import { endpoint } from './flight'
 import type { Flight, Place, Stay, Trip } from '../types'
 import { km } from './util'
 
@@ -65,7 +66,7 @@ export function dayLine(trip: Trip, date: string, view?: string): Entry[] {
   // 도착일이 잘못 들어간 편) 사용자가 직접 넣은 숙소를 믿고 체크아웃을 보여 준다
   const leftOvernight = trip.flights.some((f) => {
     if (!vis(view, f) || f.arrDate !== date || f.depDate >= date || f.depDate < morning.checkIn) return false
-    const a = airport(f.from)
+    const a = endpoint(f, 'from')
     return !a || km(a, morning) <= GROUND_KM
   })
   if (!leftOvernight) out.push({ kind: 'stay-start', stay: morning, checkout: morning.checkOut === date })
@@ -75,8 +76,8 @@ export function dayLine(trip: Trip, date: string, view?: string): Entry[] {
   const flights: Extract<Entry, { kind: 'flight' }>[] = []
   for (const f of trip.flights) {
     if (!vis(view, f)) continue
-    if (f.depDate === date) flights.push({ kind: 'flight', flight: f, arriving: false, time: f.depTime, from: airport(f.from), to: airport(f.to) })
-    else if (f.arrDate === date) flights.push({ kind: 'flight', flight: f, arriving: true, time: f.arrTime, from: airport(f.from), to: airport(f.to) })
+    if (f.depDate === date) flights.push({ kind: 'flight', flight: f, arriving: false, time: f.depTime, from: endpoint(f, 'from'), to: endpoint(f, 'to') })
+    else if (f.arrDate === date) flights.push({ kind: 'flight', flight: f, arriving: true, time: f.arrTime, from: endpoint(f, 'from'), to: endpoint(f, 'to') })
   }
   flights.sort((a, b) => a.time.localeCompare(b.time))
 

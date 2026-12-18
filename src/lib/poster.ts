@@ -289,7 +289,7 @@ function drawDay(c: Ctx, r: Rect, th: Theme, trip: Trip, index: number) {
     const name = row.kind === 'place' ? row.p.name : `${row.f.from} → ${row.f.to}`
     const sub = row.kind === 'place'
       ? [CATEGORY[row.p.category].label, row.p.duration ? fmtDur(row.p.duration) : ''].filter(Boolean).join(', ')
-      : [airlineOf(row.f.flightNo), row.f.flightNo, `${row.f.depTime}–${row.f.arrTime}`].filter(Boolean).join(' ')
+      : [row.f.mode === 'train' ? '' : airlineOf(row.f.flightNo), row.f.flightNo, `${row.f.depTime}–${row.f.arrTime}`].filter(Boolean).join(' ')
     c.font = font(700, 40 * k); c.fillStyle = th.fg
     c.fillText(fit(c, name, textW), textX, detail ? mid - 4 * k : mid + 14 * k)
     if (detail) { c.font = font(500, 28 * k); c.fillStyle = th.sub; c.fillText(fit(c, sub, textW), textX, mid + 36 * k) }

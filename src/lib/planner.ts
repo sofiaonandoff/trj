@@ -196,12 +196,13 @@ const LATEST = 23 * 60
  * 뒤에 있던 장소도 겹치면 함께 밀린다. 밤 11시를 넘기는 장소는 다음 날 앞으로 옮긴다.
  * 옮긴 장소 수와 다음 날로 넘긴 수를 돌려준다.
  */
-export function fitAfterArrival(t: Trip, f: { to: string; arrDate: string; arrTime: string }, at: { lat: number; lng: number } | undefined): { moved: number; nextDay: number } {
+/** buffer: 내려서 움직일 수 있을 때까지 (항공편은 입국·짐, 기차는 10분) */
+export function fitAfterArrival(t: Trip, f: { to: string; arrDate: string; arrTime: string }, at: { lat: number; lng: number } | undefined, buffer = ARRIVAL_BUFFER): { moved: number; nextDay: number } {
   const res = { moved: 0, nextDay: 0 }
   const di = t.days.findIndex((d) => d.date === f.arrDate)
   if (di < 0 || !at) return res
   const day = t.days[di]
-  const ready = toMinute(f.arrTime) + ARRIVAL_BUFFER
+  const ready = toMinute(f.arrTime) + buffer
   const near = (p: Place) => km(at, p) <= 300
   const early = day.items.filter((p) => p.time && near(p) && toMinute(p.time) < ready)
   if (!early.length) return res

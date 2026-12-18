@@ -304,6 +304,8 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
 @media (prefers-color-scheme: dark) { .pass { background: var(--forest-2); } }
 .pass-route { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; }
 .pass .code { font-family: var(--num); font-weight: 800; font-size: 30px; line-height: 1; letter-spacing: -0.03em; }
+/* 기차: 역 이름은 공항 코드보다 길어 글씨를 줄이고 두 줄까지 */
+.pass .code.station { font-family: inherit; font-size: 19px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.15; overflow-wrap: anywhere; max-width: 9em; }
 .pass .at { font-family: var(--num); font-weight: 600; font-size: 15px; color: var(--sand); margin-top: 4px; }
 .pass .to { text-align: right; }
 .pass-arc { position: relative; height: 30px; }

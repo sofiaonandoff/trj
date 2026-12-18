@@ -3,16 +3,16 @@ import { ALL, currentGroup, groupOf, useGroupView, visibleIn } from '../lib/grou
 import GroupPicker, { GroupTabs, GroupTag } from './GroupPicker'
 import { tx, useTranslations } from '../lib/translate'
 import { Reorder, useDragControls } from 'framer-motion'
-import { BedDouble, Camera, Check, Clock, ExternalLink, GripVertical, MapPin, Pencil, Plane, Plus, Route, Search, Sparkles, Trash2 } from 'lucide-react'
+import { BedDouble, Camera, Check, Clock, ExternalLink, GripVertical, MapPin, Pencil, Plane, Plus, TrainFront, Route, Search, Sparkles, Trash2 } from 'lucide-react'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { CORE_AIRPORTS, airlineOf, airport } from '../data/airports'
 import { CATEGORY, destination } from '../data/destinations'
 import { aiMessage, aiSuggest } from '../lib/ai'
 import { legOf } from '../lib/legs'
-import { flightMinutes, isComplete, parseFlightText } from '../lib/flight'
+import { flightMinutes, isComplete, isTrain, parseFlightText, trainKind, tripMinutes } from '../lib/flight'
 import { kakaoState, localizeResults, searchPlaces, type GeoResult } from '../lib/geocode'
 import { poiToPlace, retime, shortest, suggestions } from '../lib/planner'
-import { arc, dateRange, distLabel, fmtDur, fromMin, haptic, km, md, toMin, today, uid, weekday, won, wonShort } from '../lib/util'
+import { addDays, arc, dateRange, distLabel, fmtDur, fromMin, haptic, km, md, toMin, today, uid, weekday, won, wonShort } from '../lib/util'
 import { putFlight, removePlace, syncPlaceCost, useStore } from '../store'
 import CurrencySelect from './CurrencySelect'
 import { baseOf, krwToBase, money, moneyShort, toWon, unit } from '../data/currencies'
@@ -39,6 +39,9 @@ export default function PlanTab({ trip }: { trip: Trip }) {
   const leg = legOf(trip, day0date(trip, idx))
   const [editId, setEditId] = useState<string>()
   const [flight, setFlight] = useState<Flight | 'new'>()
+  const [train, setTrain] = useState<Flight | 'new'>()
+  /** 항공편·기차 표를 누르면 각자의 수정 화면 */
+  const openRide = (f: Flight) => (isTrain(f) ? setTrain(f) : setFlight(f))
   const [photos, setPhotos] = useState<File[] | null>(null)
   const [stay, setStay] = useState<StayDraft>()
   const di = Math.min(idx, trip.days.length - 1)
@@ -75,8 +78,9 @@ export default function PlanTab({ trip }: { trip: Trip }) {
         points.push({ lat: e.stay.lat, lng: e.stay.lng, label: '', stay: true, title: e.stay.name }); picks.push(() => setStay(e.stay))
       } else if (e.kind === 'flight') {
         const { from: a, to: b } = e
-        if (a && b) arcs.push(arc([a.lng, a.lat], [b.lng, b.lat]))
-        for (const ap of [a, b]) if (ap && !seen.has(ap.code)) { seen.add(ap.code); points.push({ lat: ap.lat, lng: ap.lng, label: ap.code, air: true, title: ap.name }); picks.push(() => setFlight(e.flight)) }
+        if (a && b) arcs.push(isTrain(e.flight) ? [[a.lng, a.lat], [b.lng, b.lat]] : arc([a.lng, a.lat], [b.lng, b.lat]))
+        const rail = isTrain(e.flight)
+        for (const ap of [a, b]) if (ap && !seen.has(ap.code)) { seen.add(ap.code); points.push({ lat: ap.lat, lng: ap.lng, label: rail ? '' : ap.code, air: !rail, title: ap.name }); picks.push(() => openRide(e.flight)) }
       }
     }
     const routes = groupRoutes(trip, day.date, gv, line)
@@ -141,7 +145,7 @@ export default function PlanTab({ trip }: { trip: Trip }) {
               case 'stay-start': case 'stay-end':
                 return <StayRow key={`${e.kind}${e.stay.id}`} e={e} date={day.date} next={next} only={only} tag={tagOf(e.stay)} onOpen={() => setStay(e.stay)} />
               case 'flight':
-                return <FlightRow key={`${e.arriving ? 'a' : 'd'}${e.flight.id}`} e={e} next={next} only={only} tag={tagOf(e.flight)} onOpen={() => setFlight(e.flight)} />
+                return <FlightRow key={`${e.arriving ? 'a' : 'd'}${e.flight.id}`} e={e} next={next} only={only} tag={tagOf(e.flight)} onOpen={() => openRide(e.flight)} />
               case 'place':
                 return (
                   <PlaceRow key={e.place.id} p={e.place} n={e.no + 1} tag={tagOf(e.place)} color={inAll ? groupOf(trip, e.place.group)?.color : viewColor} next={next} only={only} paid={paidOf(e.place)} est={e.place.cost ? moneyShort(krwToBase(trip, e.place.cost), baseOf(trip)) : undefined}
@@ -182,6 +186,7 @@ export default function PlanTab({ trip }: { trip: Trip }) {
         </label>
         <button className="btn btn-ghost sq" onClick={() => setStay(nightStay(trip, day.date, gv === ALL ? undefined : gv) ?? { checkIn: day.date < trip.end ? day.date : trip.days[Math.max(0, di - 1)].date })} aria-label={tr('숙소')}><BedDouble size={18} /><span className="wide-only">{tr('숙소')}</span></button>
         <button className="btn btn-ghost sq" onClick={() => setFlight('new')} aria-label={tr('항공편 추가')}><Plane size={18} /><span className="wide-only">{tr('항공편')}</span></button>
+        <button className="btn btn-ghost sq" onClick={() => setTrain('new')} aria-label={tr('기차 추가')}><TrainFront size={18} /><span className="wide-only">{tr('기차')}</span></button>
       </div>
       {items.length > 1 && (
         <div className="tools">
@@ -194,6 +199,7 @@ export default function PlanTab({ trip }: { trip: Trip }) {
       <EditPlaceSheet trip={trip} di={di} id={editId} onClose={() => setEditId(undefined)}
         onMakeStay={(p) => { setEditId(undefined); setStay({ checkIn: day.date < trip.end ? day.date : trip.days[Math.max(0, di - 1)].date, name: p.name, lat: p.lat, lng: p.lng }) }} />
       <FlightSheet trip={trip} flight={flight} onClose={() => setFlight(undefined)} />
+      <TrainSheet trip={trip} train={train} onClose={() => setTrain(undefined)} />
       <StaySheet trip={trip} stay={stay} onClose={() => setStay(undefined)} />
       <PhotoImport trip={trip} files={photos} current={day.date} onClose={() => setPhotos(null)}
         onGo={(date) => { const i = trip.days.findIndex((d) => d.date === date); if (i >= 0) setIdx(i) }} />
@@ -244,27 +250,29 @@ export function Hop({ from, to }: { from?: LL; to?: LL }) {
 export function FlightRow({ e, next, only, onOpen, tag }: { e: Extract<Entry, { kind: 'flight' }>; next?: LL; only: boolean; onOpen: () => void; tag?: Group }) {
   const f = e.flight
   const arriving = e.arriving
-  const mins = flightMinutes(f)
+  const rail = isTrain(f)
+  const mins = tripMinutes(f)
   const ap = arriving ? e.to : e.from
   return (
-    <li className={`tl-item air${only ? ' only' : ''}`}>
+    <li className={`tl-item air${rail ? ' rail' : ''}${only ? ' only' : ''}`}>
       <div className="tl-time">{e.time}</div>
-      <div className="tl-rail"><span className="tl-node air"><Plane size={15} /></span></div>
+      <div className="tl-rail"><span className="tl-node air">{rail ? <TrainFront size={15} /> : <Plane size={15} />}</span></div>
       <div className="tl-body">
         <p className="air-where"><GroupTag g={tag} />{tag ? ' ' : ''}{arriving ? tr('{0} 도착', ap?.name ?? f.to) : tr('{0}에서 출발', ap?.name ?? f.from)}</p>
-        <button className="pass" onClick={onOpen} aria-label={tr('{0} 항공편 수정', f.flightNo)}>
+        <button className={`pass${rail ? ' rail' : ''}`} onClick={onOpen} aria-label={rail ? tr('{0} 기차 수정', f.flightNo) : tr('{0} 항공편 수정', f.flightNo)}>
           <div className="pass-route">
-            <div><div className="code">{f.from}</div><div className="at">{f.depTime}</div></div>
+            <div><div className={rail ? 'code station' : 'code'}>{rail ? f.from.replace(/역$/, '') : f.from}</div><div className="at">{f.depTime}</div></div>
             <div className="pass-arc">
               <svg viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true">
-                <path d="M2,26 Q50,-14 98,26" fill="none" stroke="#D2B698" strokeWidth="2" strokeDasharray="1 5" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+                <path d={rail ? 'M2,20 L98,20' : 'M2,26 Q50,-14 98,26'} fill="none" stroke="#D2B698" strokeWidth="2" strokeDasharray={rail ? '6 4' : '1 5'} strokeLinecap="round" vectorEffect="non-scaling-stroke" />
               </svg>
               <span>{mins ? fmtDur(mins) : ''}{arriving ? tr(' · 오늘 도착') : f.arrDate !== f.depDate ? tr(' · {0} 도착', md(f.arrDate)) : ''}</span>
             </div>
-            <div className="to"><div className="code">{f.to}</div><div className="at">{f.arrTime}</div></div>
+            <div className="to"><div className={rail ? 'code station' : 'code'}>{rail ? f.to.replace(/역$/, '') : f.to}</div><div className="at">{f.arrTime}</div></div>
           </div>
           <div className="pass-foot">
-            <span><b>{airlineOf(f.flightNo)}</b> {f.flightNo}</span>
+            {rail ? <span><b>{f.flightNo}</b></span> : <span><b>{airlineOf(f.flightNo)}</b> {f.flightNo}</span>}
+            {f.car && <span><b>{f.car}</b>{tr('호차')}</span>}
             {f.seat && <span>{tr('좌석')}{' '}<b>{f.seat}</b></span>}
             {f.pnr && <span>{tr('예약')}{' '}<b>{f.pnr}</b></span>}
           </div>
@@ -492,6 +500,122 @@ function AddPlaceSheet({ open, initial, onClose, trip, di }: { open: boolean; in
           )}
         </>
       )}
+    </Sheet>
+  )
+}
+
+/* ── 기차 ── */
+/** 역 이름 칸: 치면 지도에서 역을 찾아 고르고, 고르지 않으면 저장할 때 이름으로 찾는다 */
+function StationField({ label, value, near, legs, onPick, onType }: { label: string; value: string; near: LL; legs: Trip['legs']; onPick: (r: GeoResult) => void; onType: (v: string) => void }) {
+  const [q, setQ] = useState<string>()
+  const [hits, setHits] = useState<GeoResult[]>()
+  useEffect(() => {
+    if (!q || q.trim().length < 2) { setHits(undefined); return }
+    const ac = new AbortController()
+    const id = setTimeout(() => {
+      // '서울' → '서울역'도 함께: 역이 위로 오게
+      const query = /[가-힣]$/.test(q.trim()) && !/역$/.test(q.trim()) ? `${q.trim()}역` : q.trim()
+      Promise.all([searchPlaces(query, near, ac.signal, legs ?? []), query !== q.trim() ? searchPlaces(q.trim(), near, ac.signal, legs ?? []) : Promise.resolve([])])
+        .then(([a, b]) => setHits([...a, ...b.filter((x) => !a.some((y) => y.name === x.name))].filter((x) => !x.airport).slice(0, 6))).catch(() => undefined)
+    }, 450)
+    return () => { clearTimeout(id); ac.abort() }
+  }, [q]) // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div>
+      <label className="field"><span>{label}</span>
+        <input value={value} placeholder={tr('예: 서울역')} onChange={(e) => { onType(e.target.value); setQ(e.target.value) }} />
+      </label>
+      {hits && hits.length > 0 && (
+        <div className="list" style={{ marginTop: 6 }}>
+          {hits.map((h, i) => (
+            <button key={i} onClick={() => { onPick(h); setQ(undefined); setHits(undefined) }}>
+              <MapPin size={16} className="mute" /><span className="grow"><b>{h.name}</b><small>{h.detail}</small></span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+export const trainReady = (t: Partial<Flight>): t is Flight => Boolean(t.flightNo?.trim() && t.from?.trim() && t.to?.trim() && t.depDate && t.depTime && t.arrDate && t.arrTime)
+
+function TrainSheet({ trip, train, onClose }: { trip: Trip; train?: Flight | 'new'; onClose: () => void }) {
+  const mutate = useStore((s) => s.mutate)
+  const editing = train && train !== 'new' ? train : undefined
+  const [d, setD] = useState<Partial<Flight>>({})
+  const [saving, setSaving] = useState(false)
+  useEffect(() => {
+    if (!train) return
+    const g = currentGroup(trip.id)
+    setD(editing ? { ...editing } : { mode: 'train', depDate: trip.start, arrDate: trip.start, ...(g ? { group: g } : {}) })
+  }, [train]) // eslint-disable-line react-hooks/exhaustive-deps
+  const set = (patch: Partial<Flight>) => setD((x) => {
+    const n = { ...x, ...patch }
+    // 도착 시각이 출발보다 이르면 다음 날 도착 (밤차)
+    if ((patch.depTime || patch.arrTime || patch.depDate) && n.depDate && n.depTime && n.arrTime) n.arrDate = n.arrTime < n.depTime ? addDays(n.depDate, 1) : n.depDate
+    return n
+  })
+  const near = legOf(trip, d.depDate ?? trip.start)
+  const mins = trainReady(d) ? tripMinutes(d) : 0
+
+  /** 고르지 않고 이름만 친 역은 저장할 때 지도에서 찾는다 */
+  const locate = async (name: string) => {
+    for (const q of /역$/.test(name) || !/[가-힣]$/.test(name) ? [name] : [`${name}역`, name]) {
+      const hit = (await searchPlaces(q, near, undefined, trip.legs ?? []).catch(() => [])).find((x) => !x.airport && km(near, x) <= 600)
+      if (hit) return hit
+    }
+    return undefined
+  }
+  const save = async () => {
+    if (!trainReady(d) || saving) return
+    setSaving(true)
+    let t = { ...d, mode: 'train' as const, id: d.id ?? uid(), flightNo: d.flightNo.trim().replace(/\s+/g, ' '), from: d.from.trim(), to: d.to.trim() }
+    const [a, b] = await Promise.all([t.fromLat == null ? locate(t.from) : undefined, t.toLat == null ? locate(t.to) : undefined])
+    if (a) t = { ...t, fromLat: a.lat, fromLng: a.lng }
+    if (b) t = { ...t, toLat: b.lat, toLng: b.lng }
+    setSaving(false)
+    let moved = 0
+    mutate(trip.id, (x) => { moved = putFlight(x, t).moved })
+    haptic(12)
+    const lost = [t.fromLat == null && t.from, t.toLat == null && t.to].filter(Boolean)
+    toast([tr('{0} 일정에 기차를 기록했습니다', md(t.depDate)),
+      moved ? tr('도착 전 일정 {0}곳을 도착 뒤로 옮겼습니다', moved) : '',
+      lost.length ? tr('{0}은(는) 지도에서 찾지 못해 위치 없이 넣었습니다', lost.join(', ')) : ''].filter(Boolean).join('. '))
+    onClose()
+  }
+  const remove = () => {
+    mutate(trip.id, (t) => { t.flights = t.flights.filter((f) => f.id !== editing?.id) })
+    toast(tr('기차를 삭제했습니다')); onClose()
+  }
+
+  return (
+    <Sheet open={Boolean(train)} onClose={onClose} title={editing ? tr('기차 수정') : tr('기차 추가')}
+      foot={<>
+        {editing && <button className="btn btn-ghost" style={{ flex: 'none', color: 'var(--warn)' }} onClick={remove} aria-label={tr('기차 삭제')}><Trash2 size={18} /></button>}
+        <button className="btn btn-primary" disabled={!trainReady(d) || saving} onClick={save}>{saving ? tr('역 위치 찾는 중') : tr('일정에 기록')}</button>
+      </>}>
+      <div className="stack">
+        <GroupPicker trip={trip} value={d.group} onChange={(g) => set({ group: g })} />
+        <label className="field"><span>{tr('열차')}{d.flightNo && trainKind(d.flightNo) ? ` · ${trainKind(d.flightNo)}` : ''}</span>
+          <input value={d.flightNo ?? ''} onChange={(e) => set({ flightNo: e.target.value })} placeholder={tr('예: KTX 101')} />
+        </label>
+        <StationField label={tr('출발역')} value={d.from ?? ''} near={near} legs={trip.legs}
+          onType={(v) => set({ from: v, fromLat: undefined, fromLng: undefined })} onPick={(h) => set({ from: h.name, fromLat: h.lat, fromLng: h.lng })} />
+        <StationField label={tr('도착역')} value={d.to ?? ''} near={near} legs={trip.legs}
+          onType={(v) => set({ to: v, toLat: undefined, toLng: undefined })} onPick={(h) => set({ to: h.name, toLat: h.lat, toLng: h.lng })} />
+        <div className="row">
+          <label className="field"><span>{tr('날짜')}</span><input type="date" value={d.depDate ?? ''} onChange={(e) => set({ depDate: e.target.value })} /></label>
+          <label className="field"><span>{tr('출발 시각')}</span><input type="time" value={d.depTime ?? ''} onChange={(e) => set({ depTime: e.target.value })} /></label>
+          <label className="field"><span>{tr('도착 시각')}</span><input type="time" value={d.arrTime ?? ''} onChange={(e) => set({ arrTime: e.target.value })} /></label>
+        </div>
+        {trainReady(d) && <p className="hint" style={{ marginTop: -4 }}>{tr('{0} 걸립니다', fmtDur(mins))}{d.arrDate !== d.depDate ? tr(' · {0} 도착', md(d.arrDate!)) : ''}</p>}
+        <div className="row">
+          <label className="field"><span>{tr('호차')}</span><input inputMode="numeric" value={d.car ?? ''} onChange={(e) => set({ car: e.target.value.replace(/호차$/, '') || undefined })} placeholder="5" /></label>
+          <label className="field"><span>{tr('좌석')}</span><input value={d.seat ?? ''} onChange={(e) => set({ seat: e.target.value.toUpperCase() || undefined })} placeholder="12A" /></label>
+          <label className="field"><span>{tr('예약 번호')}</span><input value={d.pnr ?? ''} onChange={(e) => set({ pnr: e.target.value || undefined })} /></label>
+        </div>
+      </div>
     </Sheet>
   )
 }

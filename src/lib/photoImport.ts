@@ -247,6 +247,23 @@ export async function readTripPhoto(file: File, trip: Trip, current: string, onS
     const road = a && b && ride.kind === 'bus' ? await roadLeg(a, b) : undefined
     const duration = road ? Math.max(20, Math.round((road.min * 1.25) / 10) * 10)
       : a && b ? Math.max(30, Math.round((km(a, b) * 1.3) / (ride.kind === 'bus' ? 70 : 110) * 6) * 10) : 120
+    // 기차표에 출발 시각이 있으면 항공편처럼 표로 넣는다 (출발역·도착역·열차·호차·좌석). 도착 시각이 없으면 어림한 시간 뒤
+    if (ride.kind === 'train' && r.time) {
+      const depDate = date
+      const arrTime = ride.arrTime ?? fromMin((toMin(r.time) + duration) % (24 * 60))
+      const station = (x: string) => (/[가-힣]$/.test(x) && !/역$/.test(x) ? `${x}역` : x)
+      out.push({
+        date, dateFrom: from, expense: expense && { ...expense, title: rideName, category: 'move' },
+        flight: {
+          id: uid(), mode: 'train', flightNo: ride.trainNo ?? ride.company ?? tr('기차'),
+          from: station(ride.from), to: station(ride.to),
+          ...(a ? { fromLat: a.lat, fromLng: a.lng } : {}), ...(b ? { toLat: b.lat, toLng: b.lng } : {}),
+          depDate, depTime: r.time, arrTime, arrDate: arrTime < r.time ? addDays(depDate, 1) : depDate,
+          car: ride.car, seat: ride.seat, pnr: r.code,
+        },
+      })
+      return out
+    }
     const note = [ride.company, ride.grade, ride.seat && tr('좌석 {0}', ride.seat), tr('도착 {0}', ride.to), r.code && tr('예약번호 {0}', r.code)].filter(Boolean).join(' · ')
     const loc = a ?? where ?? near
     out.push({
@@ -297,6 +314,8 @@ export async function readTripPhoto(file: File, trip: Trip, current: string, onS
 }
 
 export interface Applied {
+  /** 넣은 항공편이 기차면 */
+  train?: boolean
   date: string
   dateFrom: DateFrom
   title: string
@@ -328,8 +347,10 @@ export function applyDraft(t: Trip, d: Draft, putFlight: (t: Trip, f: Flight) =>
     if (same) res.duplicate = true
     else { putFlight(t, { ...d.flight, ...g }); res.flightId = d.flight.id; res.airportChoices = d.airportChoices }
     res.time = d.flight.depTime
+    if (d.flight.mode === 'train') res.train = true
     // 편명이 없으면 항공사 이름과 구간으로 보여 준다: '스쿠트 SIN → BKK'
-    res.title = `${/\d/.test(d.flight.flightNo) ? d.flight.flightNo : airlineOf(d.flight.flightNo) || d.flight.flightNo} ${d.flight.from} → ${d.flight.to}`
+    res.title = d.flight.mode === 'train' ? `${d.flight.flightNo} ${d.flight.from} → ${d.flight.to}`
+      : `${/\d/.test(d.flight.flightNo) ? d.flight.flightNo : airlineOf(d.flight.flightNo) || d.flight.flightNo} ${d.flight.from} → ${d.flight.to}`
   }
   if (d.stay) {
     const same = (t.stays ?? []).find((s) => s.name === d.stay!.name && s.checkIn === d.stay!.checkIn)

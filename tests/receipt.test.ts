@@ -1,5 +1,5 @@
-import { despaceCJK } from '../src/lib/ocr'
-import { findCode, findStayDates, findStayInfo, stayTime, findDates, findName, findTime, findTotal, fixBrand, parseAmount, pickTripDate, readText, fixFlightNos, stripJamo, tidyItemName, withCount, hasFlightNo } from '../src/lib/receipt'
+import { readRide, despaceCJK } from '../src/lib/ocr'
+import { readRide, findCode, findStayDates, findStayInfo, stayTime, findDates, findName, findTime, findTotal, fixBrand, parseAmount, pickTripDate, readText, fixFlightNos, stripJamo, tidyItemName, withCount, hasFlightNo } from '../src/lib/receipt'
 
 import { loadWorldAirports } from '../src/data/airports'
 await loadWorldAirports()
@@ -178,6 +178,14 @@ check('와이토모: Waitomo Glowworm Caves, 12.5 17:10, NZ$172.96 놀거리, XR
     check(`${f}: 숙소 2/10 14:00 – 2/12 12:00`, r.name === 'The Heritage Grand Khon Kaen Hotel' && r.code === '755795678' && r.stay?.checkIn === '2027-02-10' && r.stay?.checkOut === '2027-02-12' && r.stay?.inTime === '14:00' && r.stay?.outTime === '12:00' && !r.stay?.city, [r.name, r.code, r.stay])
   }
   check('일 월 연도', JSON.stringify(findDates('수, 10 2월 2027 시작일: 14:00 / 122월2027, 금', 2027)) === '["2027-02-10","2027-02-12"]', findDates('수, 10 2월 2027 / 122월2027', 2027))
+}
+// 기차표: 열차 번호·출발/도착 시각·호차·좌석
+{
+  const kd = ['2026-12-19', '2026-12-20', '2026-12-21']
+  const k = readRide(['KTX 승차권', '열차 KTX 101', '출발 서울', '도착 부산', '2026.12.20 08:00 → 10:39', '5호차 12A', '일반실'], kd)
+  check('KTX: 서울 → 부산 08:00–10:39, KTX 101, 5호차 12A', k?.kind === 'train' && k.trainNo === 'KTX 101' && k.from === '서울' && k.to === '부산' && k.date === '2026-12-20' && k.time === '08:00' && k.arrTime === '10:39' && k.car === '5' && k.seat === '12A', k)
+  const b = readRide(['고속버스 승차권', '출발 청주시외', '도착 인천공항T2', '2026.12.20 11:00', '좌석 11'], kd)
+  check('버스는 그대로 (열차 번호·호차 없음)', b?.kind === 'bus' && !b.trainNo && !b.car && b.time === '11:00' && b.seat === '11', b)
 }
 console.log(fail ? `${fail}개 실패` : '모두 통과')
 process.exit(fail ? 1 : 0)

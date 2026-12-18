@@ -154,8 +154,9 @@ function Day({ trip, idx, setIdx }: { trip: Trip; idx: number; setIdx: (i: numbe
       else if ((e.kind === 'stay-start' || e.kind === 'stay-end') && !seen.has(e.stay.id)) { seen.add(e.stay.id); points.push({ lat: e.stay.lat, lng: e.stay.lng, label: '', stay: true, title: e.stay.name }) }
       else if (e.kind === 'flight') {
         const { from: a, to: b } = e
-        if (a && b) arcs.push(arc([a.lng, a.lat], [b.lng, b.lat]))
-        for (const ap of [a, b]) if (ap && !seen.has(ap.code)) { seen.add(ap.code); points.push({ lat: ap.lat, lng: ap.lng, label: ap.code, air: true, title: ap.name }) }
+        if (a && b) arcs.push(e.flight.mode === 'train' ? [[a.lng, a.lat], [b.lng, b.lat]] : arc([a.lng, a.lat], [b.lng, b.lat]))
+        const rail = e.flight.mode === 'train'
+        for (const ap of [a, b]) if (ap && !seen.has(ap.code)) { seen.add(ap.code); points.push({ lat: ap.lat, lng: ap.lng, label: rail ? '' : ap.code, air: !rail, title: ap.name }) }
       }
     }
     return { points, arcs, route: routeSegments(line), routes: groupRoutes(trip, day.date, gv, line) }

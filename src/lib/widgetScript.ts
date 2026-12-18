@@ -45,8 +45,9 @@ function agenda(t, date) {
   const day = (t.days || []).find((d) => d.date === date)
   for (const p of day ? day.items : []) { eff = p.time || eff; out.push({ time: p.time, sort: eff, icon: '•', name: L(t, p.name) }) }
   for (const f of t.flights || []) {
-    if (f.depDate === date) out.push({ time: f.depTime, icon: '✈', name: f.flightNo + ' ' + f.from + '→' + f.to })
-    else if (f.arrDate === date) out.push({ time: f.arrTime, icon: '✈', name: T.arr + ' ' + f.to + ' (' + f.flightNo + ')' })
+    const ic = f.mode === 'train' ? '🚆' : '✈'
+    if (f.depDate === date) out.push({ time: f.depTime, icon: ic, name: f.flightNo + ' ' + f.from + '→' + f.to })
+    else if (f.arrDate === date) out.push({ time: f.arrTime, icon: ic, name: T.arr + ' ' + f.to + ' (' + f.flightNo + ')' })
   }
   for (const s of t.stays || []) if (s.checkIn === date) out.push({ time: s.inTime || '15:00', icon: '🛏', name: T.in + ' · ' + L(t, s.name) })
   return out.map((e, i) => ({ ...e, i })).sort((a, b) => (a.sort || a.time || '99').localeCompare(b.sort || b.time || '99') || a.i - b.i)

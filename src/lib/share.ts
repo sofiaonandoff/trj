@@ -1,10 +1,9 @@
 import { tr } from '../i18n'
 import LZString from 'lz-string'
-import { airlineOf, airport } from '../data/airports'
 import { CATEGORY } from '../data/destinations'
 import type { Trip } from '../types'
 import { baseOf, krwToBase, money, toWon } from '../data/currencies'
-import { flightMinutes } from './flight'
+import { carrierOf, endpoint, tripMinutes } from './flight'
 import { fmtDur, fmtRange, md, uid, weekday, won } from './util'
 
 /** 사진을 뺀 여행 전체를 주소에 담는다. 서버 없이 링크만으로 동행에게 전달된다. */
@@ -60,7 +59,7 @@ export function decodeView(data: string): Trip | null {
 }
 
 const flightLine = (t: Trip, date: string) => t.flights.filter((f) => f.depDate === date).map((f) =>
-  `${f.depTime} ${airport(f.from)?.city ?? f.from} → ${f.arrTime} ${airport(f.to)?.city ?? f.to} (${airlineOf(f.flightNo)} ${f.flightNo}, ${fmtDur(flightMinutes(f))})`)
+  `${f.mode === 'train' ? '🚆 ' : ''}${f.depTime} ${endpoint(f, 'from')?.city ?? f.from} → ${f.arrTime} ${endpoint(f, 'to')?.city ?? f.to} (${[carrierOf(f), f.flightNo].filter((x, i, a) => x && !(i && a[0] && x.startsWith(a[0]))).join(' ')}, ${fmtDur(tripMinutes(f))})`)
 
 /** 블로그에 붙여 넣을 마크다운 */
 export function toMarkdown(t: Trip) {

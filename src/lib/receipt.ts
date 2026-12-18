@@ -748,7 +748,9 @@ const fixAddress = (a: string) => a.replace(/\bZ\W?a?aland\b|Z\S{0,2}aland\b/i, 
  *   2026년 12월 9일 수 오후 1:30 / 미팅 포인트 18 Beach Road, Kaikōura 7300, New Zealand / 블랙 래빗 피자 건너편에서 만나요 …
  */
 /* ── 버스·기차 승차권 ── */
-export interface RideInfo { kind: 'bus' | 'train'; from: string; to: string; company?: string; grade?: string; seat?: string; date?: string; time?: string }
+export interface RideInfo { kind: 'bus' | 'train'; from: string; to: string; company?: string; grade?: string; seat?: string; date?: string; time?: string
+  /** 기차: 열차 번호('KTX 101'), 도착 시각, 호차 */
+  trainNo?: string; arrTime?: string; car?: string }
 const RIDE = /승차권|고속\s*버스|시외\s*버스|버스|터미널|KTX|SRT|ITX|무궁화|새마을|열차|기차|코레일|korail|\bbus\b|\btrain\b|coach/i
 const TRAIN = /KTX|SRT|ITX|무궁화|새마을|열차|기차|코레일|korail|\btrain\b|호차/i
 /** '출발 청주시외', 'ㅇ 출발 인천공항71' → 정류장 이름. OCR 찌꺼기(ㅇ, o, ©)와 붙어 읽힌 T1→71을 고친다 */
@@ -771,10 +773,25 @@ export function readRide(lines: string[], days: string[]): RideInfo | undefined 
   const when = lines.find((l) => findDates(l, year).length && /\d{1,2}\s*:\s*\d{2}/.test(l) && !/기한|까지|취소|환불|결제|발권|예매일|deadline|cancel/i.test(l))
   const company = text.match(/([가-힣]{2,6}고속|[가-힣]{2,6}여객|[가-힣]{2,6}교통|[가-힣]{2,6}운수|코레일|KTX(?:-산천|-이음)?|SRT|ITX-?[가-힣A-Za-z]*|무궁화호?|새마을호?)/)?.[1]
   const grade = text.match(/(심야\s*우등|프리미엄|우등|일반실|특실|일반)(?=\s|$)/)?.[1]?.replace(/\s/g, '')
+  const kind = TRAIN.test(text) ? 'train' as const : 'bus' as const
+  // 기차: 열차 번호 ('KTX 101', 'SRT 0305', '무궁화호 1203', '열차번호 101'), 출발·도착 시각이 한 줄에 있으면 둘째가 도착
+  let trainNo: string | undefined, arrTime: string | undefined, car: string | undefined
+  if (kind === 'train') {
+    const m = text.match(/(KTX(?:-산천|-이음|-청룡)?|SRT|ITX-?[가-힣A-Za-z]*|무궁화호?|새마을호?|누리로)\s*[-#]?\s*(\d{2,4})(?!\s*(?:호차|번\s*좌석|원|:|\d))/)
+    const n = text.match(/열차\s*(?:번호)?\s*[:：]?\s*(\d{2,4})\b/)
+    trainNo = m ? `${m[1]} ${m[2]}` : n ? `${company ?? tr('열차')} ${n[1]}` : company
+    const times = when ? [...when.matchAll(/(\d{1,2})\s*:\s*(\d{2})/g)].map((x) => `${x[1].padStart(2, '0')}:${x[2]}`) : []
+    const arrLine = lines.find((l) => /도착/.test(l) && /\d{1,2}\s*:\s*\d{2}/.test(l) && l !== when)
+    arrTime = times.length >= 2 ? times[1] : arrLine?.match(/(\d{1,2})\s*:\s*(\d{2})/)?.slice(1).map((x, i) => (i ? x : x.padStart(2, '0'))).join(':')
+    const c = seat?.match(/^(\d{1,2})호차\s*(.+)$/)
+    if (c) { car = c[1]; seat = c[2] }
+  }
   return {
-    kind: TRAIN.test(text) ? 'train' : 'bus', from, to, company, grade, seat,
+    kind, from, to, company, grade, seat, trainNo, arrTime, car,
     date: when ? findDates(when, year)[0] : undefined,
-    time: when?.match(/(\d{1,2})\s*:\s*(\d{2})(?!.*\d{1,2}\s*:\s*\d{2})/)?.slice(1).map((x, i) => (i ? x : x.padStart(2, '0'))).join(':'),
+    // 기차는 첫 시각이 출발 (둘째는 도착). 버스는 예전처럼 줄의 마지막 시각
+    time: kind === 'train' && when ? when.match(/(\d{1,2})\s*:\s*(\d{2})/)?.slice(1).map((x, i) => (i ? x : x.padStart(2, '0'))).join(':')
+      : when?.match(/(\d{1,2})\s*:\s*(\d{2})(?!.*\d{1,2}\s*:\s*\d{2})/)?.slice(1).map((x, i) => (i ? x : x.padStart(2, '0'))).join(':'),
   }
 }
 

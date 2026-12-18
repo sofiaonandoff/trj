@@ -1,4 +1,4 @@
-import { AIRLINES, AIRPORTS, airport } from '../data/airports'
+import { AIRLINES, AIRPORTS, airport, airlineOf, type Airport } from '../data/airports'
 import type { Flight } from '../types'
 import { addDays } from './util'
 
@@ -75,3 +75,27 @@ export function parseFlightText(text: string, fallbackYear = new Date().getFullY
 
 export const isComplete = (f: Partial<Flight>): f is Flight =>
   Boolean(f.flightNo && f.from && f.to && f.depDate && f.depTime && f.arrDate && f.arrTime)
+
+/* ── 기차 (항공편 목록에 mode: 'train'으로 함께 둔다) ── */
+export const isTrain = (f: Pick<Flight, 'mode'>) => f.mode === 'train'
+
+/** 출발·도착 지점: 항공편은 공항, 기차는 역 (이름과 저장해 둔 좌표). 지도·동선·시간 계산이 같은 모양으로 쓴다 */
+export function endpoint(f: Flight, side: 'from' | 'to'): Airport | undefined {
+  if (!isTrain(f)) return airport(f[side])
+  const lat = side === 'from' ? f.fromLat : f.toLat, lng = side === 'from' ? f.fromLng : f.toLng
+  if (lat == null || lng == null) return undefined
+  const name = f[side]
+  return { code: name, city: name.replace(/역$/, ''), name, lat, lng, tz: '' }
+}
+
+/** 열차 번호에서 운영사·열차 종류: 'KTX 101' → 'KTX', '新幹線 のぞみ 1' → '新幹線' */
+const TRAIN_KINDS = /^(KTX(?:-산천|-이음|-청룡)?|SRT|ITX-?[가-힣A-Za-z]*|무궁화호?|새마을호?|누리로|Shinkansen|新幹線|Eurostar|TGV|ICE|AVE|Frecciarossa|Italo|Amtrak|JR\s?\S+|THSR|高鐵|Thalys|Railjet|IC|EC|RE)\b/i
+export const trainKind = (no: string) => no.trim().match(TRAIN_KINDS)?.[1] ?? ''
+/** 표에 보일 운영사·항공사 */
+export const carrierOf = (f: Flight) => (isTrain(f) ? trainKind(f.flightNo) : airlineOf(f.flightNo))
+/** 걸리는 시간(분): 기차는 역 시각을 그대로 (나라 안이라 시간대가 같다고 본다) */
+export function tripMinutes(f: Flight) {
+  if (!isTrain(f)) return flightMinutes(f)
+  const m = Math.round((Date.parse(`${f.arrDate}T${f.arrTime}:00Z`) - Date.parse(`${f.depDate}T${f.depTime}:00Z`)) / 60000)
+  return Number.isFinite(m) && m > 0 ? m : 0
+}

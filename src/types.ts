@@ -43,6 +43,17 @@ export interface Flight {
   arrTime: string
   seat?: string
   pnr?: string
+  /**
+   * 기차면 'train'. 항공편과 같은 목록에 두어 동기화·그룹·정렬을 함께 쓴다.
+   * 기차의 from·to는 공항 코드가 아니라 역 이름이고, 위치는 아래 좌표에 둔다. flightNo는 열차 번호('KTX 101')
+   */
+  mode?: 'train'
+  fromLat?: number
+  fromLng?: number
+  toLat?: number
+  toLng?: number
+  /** 기차 호차 */
+  car?: string
 }
 
 /** 숙소. 체크인 날 밤부터 체크아웃 날 아침까지 그 날 일정의 시작·끝이 된다 */

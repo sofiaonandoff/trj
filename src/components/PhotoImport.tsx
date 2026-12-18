@@ -1,6 +1,6 @@
 import { tr } from '../i18n'
 import { removePhoto, savePhoto } from '../lib/photos'
-import { BedDouble, CalendarCheck, Loader2, Plane, Receipt, Undo2 } from 'lucide-react'
+import { BedDouble, CalendarCheck, Loader2, Plane, Receipt, Undo2, TrainFront } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { applyDraft, applyExpenseOnly, attachReceipt, expenseOfApplied, dateFromLabel, readTripPhoto, switchAirport, switchStay, undoApplied, type Applied, type StayChoice } from '../lib/photoImport'
 import { md, won } from '../lib/util'
@@ -110,10 +110,10 @@ export default function PhotoImport({ trip, files, current, onClose, onGo, mode 
               {j.results.map((r, k) => (
                 <div className={`import-row${r.undone ? ' undone' : ''}`} key={k}>
                   <span className="grow">
-                    <b>{budget ? <Receipt size={14} /> : r.flightId ? <Plane size={14} /> : r.stayId ? <BedDouble size={14} /> : r.noPlace ? <Receipt size={14} /> : null} {r.title || tr('지출')}</b>
+                    <b>{budget ? <Receipt size={14} /> : r.flightId ? (r.train ? <TrainFront size={14} /> : <Plane size={14} />) : r.stayId ? <BedDouble size={14} /> : r.noPlace ? <Receipt size={14} /> : null} {r.title || tr('지출')}</b>
                     <small>
                       {(budget ? [md(r.date), r.amount && (r.expenseId ? tr('{0} 예산에 기록', money(r.amount)) : money(r.amount))] : [
-                        r.flightId ? tr('항공편') : r.stayId ? tr('숙소') : tr('{0}일차', dayNo(r.date)),
+                        r.flightId ? (r.train ? tr('기차') : tr('항공편')) : r.stayId ? tr('숙소') : tr('{0}일차', dayNo(r.date)),
                         r.stayId && r.checkOut ? tr('{0} 체크인 → {1} 체크아웃', md(r.date), md(r.checkOut)) : md(r.date), r.time,
                         r.amount && (r.expenseId ? tr('{0} 예산에 기록', money(r.amount)) : money(r.amount)),
                       ]).filter(Boolean).join(' · ')}
