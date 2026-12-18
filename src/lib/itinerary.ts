@@ -247,8 +247,17 @@ function nearestAirport(c: LL) {
   return best && km(c, best) <= 300 ? best : undefined
 }
 
-async function locate(name: string, near: LL, given?: LL): Promise<LL | undefined> {
+/** 한 곳을 찾는 데 쓰는 최대 시간과, 일정표 하나 전체의 위치 찾기 시간 (넘으면 나머지는 숙소·여행지 가운데로) */
+const LOCATE_ONE = 10_000
+const LOCATE_ALL = 50_000
+const within = <T,>(p: Promise<T>, ms: number, fallback: T) => Promise.race([p, new Promise<T>((r) => setTimeout(() => r(fallback), ms))])
+
+async function locate(name: string, near: LL, given?: LL, deadline = Infinity): Promise<LL | undefined> {
   if (inside(given, near)) return given
+  if (Date.now() > deadline) return undefined
+  return within(locateSlow(name, near), Math.min(LOCATE_ONE, deadline - Date.now()), undefined)
+}
+async function locateSlow(name: string, near: LL): Promise<LL | undefined> {
   // 괄호·'(선택)'·'투어' 같은 꼬리를 떼고 찾는다
   const q = name.replace(/\([^)]*\)/g, '').replace(/\s*(투어|관광|이동|방문|진행)$/g, '').trim()
   for (const query of [...new Set([name, q])].filter((x) => x.length >= 2)) {
@@ -269,7 +278,7 @@ export async function tripFromItinerary(read: ItinRead, people: { name: string; 
   const legs = plan.legs.length ? plan.legs : [{ city: plan.title?.split(' ')[0] ?? tr('여행'), start, end }]
   const legInputs = await Promise.all(legs.map(async (l, i) => {
     let at = coord(l.lat, l.lng)
-    if (!at) at = (await searchPlaces(l.city, undefined, undefined, [], { areas: true }).catch(() => []))[0]
+    if (!at) at = (await within(searchPlaces(l.city, undefined, undefined, [], { areas: true }).catch(() => []), LOCATE_ONE, []))[0]
     // 첫 구간은 출발일부터, 마지막 구간은 돌아오는 날까지 (인천 출발·도착 날도 여행에 든다)
     return { city: l.city, country: l.country, lat: at?.lat, lng: at?.lng, start: i === 0 ? start : l.start, end: i === legs.length - 1 ? end : l.end }
   }))
@@ -282,17 +291,18 @@ export async function tripFromItinerary(read: ItinRead, people: { name: string; 
   }
 
   // 숙소
-  onStage?.(tr('숙소 위치를 찾는 중'))
+  const deadline = Date.now() + LOCATE_ALL
   let stays = 0
-  for (const s of plan.stays) {
+  for (const [n, s] of plan.stays.entries()) {
+    onStage?.(tr('숙소 위치를 찾는 중 ({0}/{1})', n + 1, plan.stays.length))
     const center = legOfDate(s.checkIn)
-    const at = /선택/.test(s.name) ? undefined : await locate(s.name, center, coord(s.lat, s.lng))
+    const at = /선택/.test(s.name) ? undefined : await locate(s.name, center, coord(s.lat, s.lng), deadline)
     const stay: Stay = { id: uid(), name: s.name, lat: (at ?? center).lat, lng: (at ?? center).lng, checkIn: s.checkIn, checkOut: s.checkOut, note: s.note }
     putStay(trip, stay); stays++
   }
 
   // 장소: 날짜별로, 위치를 확인해서
-  onStage?.(tr('장소 위치를 찾는 중'))
+  const total = plan.days.reduce((n, d) => n + d.items.length, 0)
   await loadWorldAirports()
   const unplaced: string[] = []
   let places = 0
@@ -304,12 +314,13 @@ export async function tripFromItinerary(read: ItinRead, people: { name: string; 
     const home = (trip.stays ?? []).find((x) => x.checkIn <= d.date && d.date < x.checkOut) ?? (trip.stays ?? []).find((x) => x.checkOut === d.date)
     const fallback = home && !/선택/.test(home.name) ? { lat: home.lat, lng: home.lng } : center
     for (const it of d.items) {
+      onStage?.(tr('장소 위치를 찾는 중 ({0}/{1})', places + 1, total))
       // 공항(인천·두바이·모리셔스): 앱의 공항 목록에서 (여행지에서 멀어도 된다)
       const word = it.name.match(/([가-힣A-Za-z]{2,})\s*(?:국제\s*)?공항/)?.[1]
       const ap = /공항|airport/i.test(it.name) ? searchAirports(`${word ?? it.name} 공항`)[0] ?? (word && legs.some((l) => l.city.includes(word) || word.includes(l.city)) ? nearestAirport(center) : undefined) : undefined
       const at = ap ? { lat: ap.lat, lng: ap.lng }
-        : it.category === 'move' ? (inside(coord(it.lat, it.lng), center, 20000) ? coord(it.lat, it.lng) : undefined) ?? (await locate(it.name, center))
-        : await locate(it.name, center, coord(it.lat, it.lng))
+        : it.category === 'move' ? (inside(coord(it.lat, it.lng), center, 20000) ? coord(it.lat, it.lng) : undefined) ?? (await locate(it.name, center, undefined, deadline))
+        : await locate(it.name, center, coord(it.lat, it.lng), deadline)
       if (!at) unplaced.push(it.name)
       const p: Place = {
         id: uid(), name: it.name, lat: (at ?? fallback).lat, lng: (at ?? fallback).lng,

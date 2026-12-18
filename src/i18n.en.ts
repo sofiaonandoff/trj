@@ -817,6 +817,8 @@ export const EN: Record<string, string> = {
   "장소 위치를 찾는 중": "Locating places",
   "위치를 찾지 못해 여행지 가운데에 두었습니다": "Location not found, placed at the destination's center",
   "숙소 위치를 찾는 중": "Locating stays",
+  "숙소 위치를 찾는 중 ({0}/{1})": "Locating stays ({0}/{1})",
+  "장소 위치를 찾는 중 ({0}/{1})": "Locating places ({0}/{1})",
   "위치를 찾지 못해 그 날 숙소 자리에 두었습니다": "Location not found, placed at that night's stay",
   "{0}곳은 위치를 못 찾아 숙소나 여행지 가운데에 두었습니다. 장소를 눌러 위치를 고를 수 있습니다": "{0} places couldn't be located, so they're at the stay or destination center. Tap a place to set its location.",
   "여행을 만드는 중": "Creating the trip",

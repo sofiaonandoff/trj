@@ -182,7 +182,8 @@ export async function searchPlaces(q: string, near?: Anchor, signal?: AbortSigna
   if (all.length || !/[가-힣]/.test(q)) return all
   // 한글 이름으로는 지도에 없는 외국 장소: 영어로 옮겨 다시 찾는다
   const { translateTexts } = await import('./translate')
-  const [en] = await translateTexts([q], 'en').catch(() => [q])
+  // 번역이 오래 걸리면(기기 번역 모델을 받는 중, 서버가 붐빔) 기다리지 않는다
+  const [en] = await Promise.race([translateTexts([q], 'en').catch(() => [q]), new Promise<string[]>((r) => setTimeout(() => r([q]), 6000))])
   return en && en !== q && !/[가-힣]/.test(en) ? searchPlaces(en, near, signal, others, opts) : all
 }
 
