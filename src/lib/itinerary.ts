@@ -21,7 +21,10 @@ export interface ItinPlan {
   days: { date: string; items: ItinItem[] }[]
   stays: { name: string; checkIn: string; checkOut: string; note?: string; lat?: number; lng?: number }[]
   flights: { flightNo?: string; from: string; to: string; depDate: string; depTime?: string; arrDate?: string; arrTime?: string }[]
+  /** 일정표가 고르게 둔 것: 패키지마다 다른 호텔, 'A or B 택1' 투어. 여행을 만들기 전에 사용자가 고른다 */
+  choices: ItinChoice[]
 }
+export interface ItinChoice { kind: 'stay' | 'item'; date: string; current: string; question: string; options: { name: string; note?: string }[] }
 
 const isDate = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)
 const isTime = (v: unknown): v is string => typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v)
@@ -68,6 +71,10 @@ function cleanPlan(raw: Record<string, unknown>): ItinPlan {
     days,
     stays: arr(raw.stays).filter((s) => str(s.name) && isDate(s.checkIn) && isDate(s.checkOut) && (s.checkOut as string) > (s.checkIn as string))
       .map((s) => ({ name: str(s.name, 80), checkIn: s.checkIn as string, checkOut: s.checkOut as string, note: str(s.note, 300) || undefined, ...coord(s.lat, s.lng) })),
+    choices: arr(raw.choices).filter((c) => (c.kind === 'stay' || c.kind === 'item') && isDate(c.date) && str(c.current) && arr(c.options).length >= 2)
+      .map((c) => ({ kind: c.kind as 'stay' | 'item', date: c.date as string, current: str(c.current, 80), question: str(c.question, 80) || str(c.current, 80),
+        options: arr(c.options).map((o) => ({ name: str(o.name, 80), note: str(o.note, 160) || undefined })).filter((o) => o.name).slice(0, 4) }))
+      .filter((c) => c.options.length >= 2),
     flights: arr(raw.flights).filter((f) => /^[A-Z]{3}$/.test(str(f.from)) && /^[A-Z]{3}$/.test(str(f.to)) && isDate(f.depDate))
       .map((f) => ({ flightNo: str(f.flightNo, 10) || undefined, from: str(f.from), to: str(f.to), depDate: f.depDate as string, depTime: isTime(f.depTime) ? f.depTime : undefined, arrDate: isDate(f.arrDate) ? f.arrDate : undefined, arrTime: isTime(f.arrTime) ? f.arrTime : undefined })),
   }
@@ -110,7 +117,9 @@ export function readItineraryRules(text: string, yearHint?: number): ItinPlan | 
     // (설명이 꺾인 줄: 일정 낱말이 없거나, 길거나 쉼표가 있거나, '원 방문'처럼 낱말 조각으로 시작)
     const wrapped = noteOpen && (!ACT.test(l) || l.length > 28 || /,/.test(l) || /^[가-힣]\s/.test(l))
     if (prev && (isNote || wrapped || /(다|요)\.?$/.test(l))) {
-      prev.note = [prev.note, l.replace(/^[-*•·]\s*/, '')].filter(Boolean).join(isNote ? ' · ' : ' ').slice(0, 240)
+      // 꺾여 내려온 줄이 낱말 조각으로 시작하면 ('식물' + '원 방문') 띄우지 않고 잇는다
+      const sep = isNote ? ' · ' : /^[가-힣]\s/.test(l) && /[가-힣]$/.test(prev.note ?? '') ? '' : ' '
+      prev.note = [prev.note, l.replace(/^[-*•·]\s*/, '')].filter(Boolean).join(sep).slice(0, 240)
       noteOpen = true
       continue
     }
@@ -142,6 +151,40 @@ export function readItineraryRules(text: string, yearHint?: number): ItinPlan | 
     if (last && last.name.replace(/\s/g, '') === d.hotel.replace(/\s/g, '') && last.checkOut === d.date) { last.checkOut = addDays(d.date, 1); if (d.hotel.includes(' ')) last.name = d.hotel }
     else stays.push({ name: d.hotel, checkIn: d.date, checkOut: addDays(d.date, 1), note: /선택/.test(d.hotel) ? tr('일정표에서 고를 숙소입니다. 정해지면 이름을 바꾸세요') : undefined })
   }
+  // 고를 것 1) 견적 패키지마다 다른 호텔: '세인트레지스 / 주니어스윗 3 박 [조석식]' 줄 묶음을 패키지로 보고,
+  //   같은 순서의 일정표 숙소와 박수가 맞으면, 패키지끼리 이름이 다른 자리를 고르게 한다
+  const choices: ItinChoice[] = []
+  const packs: { name: string; room: string; nights: number; price?: string }[][] = []
+  let pack: (typeof packs)[number] | undefined, price: string | undefined
+  for (const l of lines) {
+    if (dated.length && l === lines.find((x) => /^\d{1,2}\s*일\s*차/.test(x))) break
+    // 가격: '$5 , 025'처럼 띄어져 읽혀도
+    const pr = l.match(/(\$\s?\d[\d,\s]*\d|[\d,]{4,}\s*원)/)?.[1]?.replace(/\s+/g, '')
+    // 호텔 줄: 이름에 글자가 있어야 한다 ('10/25 체크인 8박'은 날짜)
+    const h = l.match(/^(.{2,30}?)\s*\/\s*(.{2,40}?)\s*(\d{1,2})\s*박/)
+    if (h && !/\p{L}{2,}/u.test(h[1])) continue
+    if (h) { if (!pack) { pack = []; packs.push(pack) } pack.push({ name: h[1].trim(), room: h[2].trim(), nights: +h[3], price }) }
+    else { pack = undefined; if (pr) price = pr }
+  }
+  const sameShape = packs.length >= 2 && packs.every((p) => p.length === packs[0].length && p.every((x, i) => x.nights === packs[0][i].nights))
+  if (sameShape && packs[0].length === stays.length && stays.every((st, i) => dateRange(st.checkIn, st.checkOut).length - 1 === packs[0][i].nights)) {
+    packs[0].forEach((_, i) => {
+      const names = [...new Set(packs.map((p) => p[i].name))]
+      if (names.length < 2) return
+      const st = stays[i]
+      choices.push({
+        kind: 'stay', date: st.checkIn, current: st.name, question: `${st.checkIn.slice(5).replace('-', '/')}–${st.checkOut.slice(5).replace('-', '/')} ${st.name}`,
+        options: names.map((n) => { const x = packs.find((p) => p[i].name === n)![i]; return { name: n, note: [x.room, `${x.nights}박`, x.price && `${tr('견적')} ${x.price}`].filter(Boolean).join(' · ') } }),
+      })
+      st.note = tr('{0} 중에서 고르세요', names.join(', '))
+    })
+  }
+  // 고를 것 2) 'A or B 택1' 투어 (설명 안)
+  for (const d of dated) for (const it of d.items) {
+    const m = it.note?.match(/\[?\s*([^[\]]{2,40}?)\s+(?:or|또는)\s+([^[\]]{2,40}?)\s*(?:방문)?\s*중\s*택\s*1/i)
+    if (m) choices.push({ kind: 'item', date: d.date, current: it.name, question: `${d.date.slice(5).replace('-', '/')} ${it.name}`, options: [m[1], m[2]].map((x) => ({ name: x.replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s*방문$/, '').trim(), note: x.match(/\(([^)]*)\)/)?.[1] })) })
+  }
+
   // 여행지: 문서 맨 앞의 [모리셔스] 같은 꺾쇠, 없으면 제목 줄의 낱말
   const dest = text.match(/\[\s*([^\]\d]{2,20}?)\s*\]/)?.[1]?.trim()
   const first = dated[0].date, last = dated[dated.length - 1].date
@@ -151,7 +194,30 @@ export function readItineraryRules(text: string, yearHint?: number): ItinPlan | 
     days: dated.map((d) => ({ date: d.date, items: d.items })),
     stays,
     flights: [],
+    choices,
   }
+}
+
+/**
+ * 사용자가 고른 것을 일정에 반영한다. picks: 고를 것의 순번 → 고른 선택지 순번 (없으면 나중에 정하기)
+ * - 숙소: 이름을 고른 호텔로 바꾸고 방·식사·가격을 메모로 (그러면 그 호텔 위치를 찾는다)
+ * - 투어: 고른 곳을 그 일정 바로 뒤에 한 곳 더 넣는다 (위치가 있는 곳이라 지도·동선에 보인다)
+ */
+export function applyChoices(plan: ItinPlan, picks: Record<number, number | undefined>): ItinPlan {
+  const out: ItinPlan = { ...plan, stays: plan.stays.map((s) => ({ ...s })), days: plan.days.map((d) => ({ ...d, items: [...d.items] })) }
+  plan.choices.forEach((c, k) => {
+    const o = picks[k] === undefined ? undefined : c.options[picks[k]!]
+    if (!o) return
+    if (c.kind === 'stay') {
+      const st = out.stays.find((s) => s.checkIn === c.date && s.name === c.current) ?? out.stays.find((s) => s.checkIn === c.date)
+      if (st) { st.name = o.name; st.note = o.note; st.lat = undefined; st.lng = undefined }
+    } else {
+      const day = out.days.find((d) => d.date === c.date)
+      const i = day?.items.findIndex((x) => x.name === c.current) ?? -1
+      if (day && i >= 0) day.items.splice(i + 1, 0, { name: o.name, category: categoryByName(o.name) ?? 'sight', duration: 90, note: o.note })
+    }
+  })
+  return { ...out, choices: [] }
 }
 
 export interface ItinRead { plan: ItinPlan; via: 'ai' | 'rules'; aiError?: string }

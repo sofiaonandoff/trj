@@ -819,4 +819,12 @@ export const EN: Record<string, string> = {
   "숙소 위치를 찾는 중": "Locating stays",
   "위치를 찾지 못해 그 날 숙소 자리에 두었습니다": "Location not found, placed at that night's stay",
   "{0}곳은 위치를 못 찾아 숙소나 여행지 가운데에 두었습니다. 장소를 눌러 위치를 고를 수 있습니다": "{0} places couldn't be located, so they're at the stay or destination center. Tap a place to set its location.",
+  "여행을 만드는 중": "Creating the trip",
+  "이대로 여행 만들기": "Create the trip",
+  "일정표에 고를 것이 {0}개 있습니다. 고르면 그 숙소·장소로 넣고, 나중에 정하면 선택지를 메모로 남깁니다.": "The itinerary has {0} choices. Pick one to use that stay or place, or decide later and the options are kept as a note.",
+  "나중에 정하기": "Decide later",
+  "다른 일정표 넣기": "Use another itinerary",
+  "일정표 글은 정리를 위해 AI(Google Gemini, 막히면 Cloudflare AI)로 보냅니다. 파일은 기기 안에서 글자만 뽑습니다.": "The itinerary text is sent to AI (Google Gemini, or Cloudflare AI if that's unavailable) to organize it. Files are read on your device.",
+  "견적": "Quote",
+  "{0} 중에서 고르세요": "Choose from {0}",
 }

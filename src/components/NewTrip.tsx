@@ -13,7 +13,7 @@ import { addDays, dateRange, fmtRange, haptic, md, today, weekday } from '../lib
 import { buildTrip, planBuiltIn, useStore, type Person } from '../store'
 import type { Category } from '../types'
 import { Sheet, go, toast } from './ui'
-import { itineraryText, readItinerary, tripFromItinerary } from '../lib/itinerary'
+import { applyChoices, itineraryText, readItinerary, tripFromItinerary, type ItinRead } from '../lib/itinerary'
 import { announceInvites, type Invitee } from '../lib/invite'
 
 const INTERESTS: Category[] = ['food', 'cafe', 'sight', 'culture', 'nature', 'relax', 'shop', 'night']
@@ -42,6 +42,9 @@ export default function NewTrip() {
   const [itinText, setItinText] = useState('')
   const [itinFile, setItinFile] = useState<File>()
   const [itinStage, setItinStage] = useState('')
+  // 일정표가 고르게 둔 것(패키지마다 다른 호텔, 택1 투어): 고른 뒤에 여행을 만든다
+  const [itinRead, setItinRead] = useState<ItinRead>()
+  const [picks, setPicks] = useState<Record<number, number | undefined>>({})
   const fromItinerary = async () => {
     if (itinStage) return
     try {
@@ -50,6 +53,14 @@ export default function NewTrip() {
       if (text.trim().length < 40) throw new Error(tr('글자를 거의 읽지 못했습니다. 더 선명한 사진이나 PDF로 넣어 보세요'))
       setItinStage(tr('AI가 일정을 정리하는 중 (1분쯤 걸립니다)'))
       const read = await readItinerary(text, Number(start.slice(0, 4)))
+      if (read.plan.choices.length) { setItinRead(read); setPicks({}); return }
+      await makeFrom(read)
+    } catch (e) {
+      toast((e as Error).message)
+    } finally { setItinStage('') }
+  }
+  const makeFrom = async (read: ItinRead) => {
+    try {
       const r = await tripFromItinerary(read, people, setItinStage)
       add(r.trip)
       go(`/trip/${r.trip.id}`, true)
@@ -62,6 +73,11 @@ export default function NewTrip() {
     } catch (e) {
       toast((e as Error).message)
     } finally { setItinStage('') }
+  }
+  const makeWithPicks = async () => {
+    if (!itinRead || itinStage) return
+    setItinStage(tr('여행을 만드는 중'))
+    await makeFrom({ ...itinRead, plan: applyChoices(itinRead.plan, picks) })
   }
   const [interests, setInterests] = useState<Category[]>(['food', 'sight'])
   const [recommend, setRecommend] = useState(true)
@@ -361,7 +377,30 @@ export default function NewTrip() {
         </div>
       )}
       <Sheet open={itinOpen} onClose={() => !itinStage && setItinOpen(false)} title={tr('여행사 일정표로 만들기')}
-        foot={<button className="btn btn-primary" disabled={Boolean(itinStage) || (!itinFile && itinText.trim().length < 40)} onClick={fromItinerary}>{itinStage || tr('일정 만들기')}</button>}>
+        foot={itinRead
+          ? <button className="btn btn-primary" disabled={Boolean(itinStage)} onClick={makeWithPicks}>{itinStage || tr('이대로 여행 만들기')}</button>
+          : <button className="btn btn-primary" disabled={Boolean(itinStage) || (!itinFile && itinText.trim().length < 40)} onClick={fromItinerary}>{itinStage || tr('일정 만들기')}</button>}>
+        {itinRead ? (
+          <div className="stack">
+            <p className="hint" style={{ marginTop: 0 }}>{tr('일정표에 고를 것이 {0}개 있습니다. 고르면 그 숙소·장소로 넣고, 나중에 정하면 선택지를 메모로 남깁니다.', itinRead.plan.choices.length)}</p>
+            {itinRead.plan.choices.map((c, k) => (
+              <fieldset key={k} className="itin-choice">
+                <legend>{c.kind === 'stay' ? tr('숙소') : tr('일정')} · {c.question}</legend>
+                {c.options.map((o, i) => (
+                  <label key={i} className="itin-opt">
+                    <input type="radio" name={`pick${k}`} checked={picks[k] === i} onChange={() => setPicks({ ...picks, [k]: i })} />
+                    <span><b>{o.name}</b>{o.note && <small>{o.note}</small>}</span>
+                  </label>
+                ))}
+                <label className="itin-opt">
+                  <input type="radio" name={`pick${k}`} checked={picks[k] === undefined} onChange={() => setPicks({ ...picks, [k]: undefined })} />
+                  <span><b>{tr('나중에 정하기')}</b></span>
+                </label>
+              </fieldset>
+            ))}
+            <button className="btn btn-ghost" onClick={() => setItinRead(undefined)}>{tr('다른 일정표 넣기')}</button>
+          </div>
+        ) : (
         <div className="stack">
           <p className="hint" style={{ marginTop: 0 }}>{tr('여행사에서 받은 견적서·일정표를 넣으세요. 날짜별 일정, 숙소(체크인·체크아웃), 투어 시각을 찾아 여행을 만듭니다. 만든 뒤 고칠 수 있습니다.')}</p>
           <label className="btn btn-ghost btn-block" style={{ position: 'relative' }}>
@@ -371,8 +410,9 @@ export default function NewTrip() {
           <label className="field"><span>{tr('또는 일정표 글 붙여 넣기')}</span>
             <textarea rows={6} value={itinText} onChange={(e) => { setItinText(e.target.value); setItinFile(undefined) }} placeholder={tr('1일차 10/24 인천 출발\n2일차 10/25 모리셔스 도착, 호텔: …')} />
           </label>
-          <small className="hint">{tr('일정표 글은 정리를 위해 AI(Google Gemini)로 보냅니다. 파일은 기기 안에서 글자만 뽑습니다.')}</small>
+          <small className="hint">{tr('일정표 글은 정리를 위해 AI(Google Gemini, 막히면 Cloudflare AI)로 보냅니다. 파일은 기기 안에서 글자만 뽑습니다.')}</small>
         </div>
+        )}
       </Sheet>
     </div>
   )

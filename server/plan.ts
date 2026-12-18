@@ -8,6 +8,8 @@ export interface PlanEnv {
   GEMINI_MODEL?: string
   /** 테스트용: Gemini 대신 부를 주소 */
   GEMINI_API_BASE?: string
+  /** Cloudflare Workers AI (Pages 설정 → Bindings, 변수 이름 AI). 일정표 읽기에서 Gemini가 막히면 쓴다 */
+  AI?: { run: (model: string, input: object) => Promise<unknown> }
 }
 export interface PlanResult { status: number; json: unknown }
 
@@ -75,8 +77,18 @@ const ITINERARY_SCHEMA = {
       type: 'array', description: 'Flight legs. Use IATA airport codes (ICN, DXB, MRU). Leave flightNo, times empty if not given',
       items: { type: 'object', properties: { flightNo: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' }, depDate: { type: 'string' }, depTime: { type: 'string' }, arrDate: { type: 'string' }, arrTime: { type: 'string' } }, required: ['flightNo', 'from', 'to', 'depDate', 'depTime', 'arrDate', 'arrTime'] },
     },
+    choices: {
+      type: 'array', description: 'Places where the document offers alternatives the traveler must pick (e.g. package A has hotel X, package B has hotel Y for the same nights; or a tour with "A or B 택1"). Empty if none.',
+      items: { type: 'object', properties: {
+        kind: { type: 'string', enum: ['stay', 'item'] },
+        date: { type: 'string', description: 'stay: its checkIn date; item: the day date' },
+        current: { type: 'string', description: 'The name you used for that stay or item in stays/days' },
+        question: { type: 'string', description: 'Short question, e.g. 10/28–30 서부 리조트' },
+        options: { type: 'array', items: { type: 'object', properties: { name: { type: 'string', description: 'Hotel or place name only' }, note: { type: 'string', description: 'Room type, board, price or extra cost from the document' } }, required: ['name', 'note'] } },
+      }, required: ['kind', 'date', 'current', 'question', 'options'] },
+    },
   },
-  required: ['title', 'currency', 'legs', 'days', 'stays', 'flights'],
+  required: ['title', 'currency', 'legs', 'days', 'stays', 'flights', 'choices'],
 }
 const MORE_SCHEMA = { type: 'object', properties: { items: { type: 'array', items: PLACE } }, required: ['items'] }
 const TEXTS_SCHEMA = { type: 'object', properties: { texts: { type: 'array', items: { type: 'string' } } }, required: ['texts'] }
@@ -134,6 +146,7 @@ function buildPrompt(b: Record<string, unknown>): Built | { error: string } {
         '- If a tour lists a pickup window and end time, use the earliest pickup as time and the span as duration; put the window and conditions in note.',
         '- stays: each hotel with the nights it is used. If the document leaves a hotel to be chosen (e.g. "서부 선택 호텔") and lists the options elsewhere, use a short name like "서부 리조트 (선택)" and list the options in note.',
         '- flights: only legs between airports; give IATA codes. Leave times empty if the document has none.',
+        '- choices: when the document offers alternatives (two price packages that differ only in one hotel, or "A or B 택1" for a tour), list them so the traveler can pick. Do not pick for them.',
         '- legs: the destination(s) the traveler stays in, with the dates spent there (from arrival day to departure day).',
         `- Write names and notes in ${language}, keeping well-known names as the document writes them.`,
         '- lat/lng: real coordinates for real places you know (hotels, parks, towns); 0 if unknown.',
@@ -217,11 +230,39 @@ function outputText(data: Record<string, unknown>): string | undefined {
   return outputs.find((o) => o.type === 'text' && o.text)?.text ?? (typeof data.output_text === 'string' ? data.output_text : undefined)
 }
 
+/** 일정표 읽기의 두 번째 AI: Cloudflare Workers AI (JSON 모드를 받는 Llama 3.3 70B). 무료 일일 사용량 안에서 돈다 */
+const WORKERS_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast'
+async function withWorkersAi(ai: NonNullable<PlanEnv['AI']>, built: Built): Promise<PlanResult | null> {
+  try {
+    // 이 모델은 문맥이 짧아 글을 줄인다 (일정표 본문은 앞쪽에 있다)
+    const prompt = built.prompt.length > 14000 ? built.prompt.slice(0, 14000) : built.prompt
+    const r = (await ai.run(WORKERS_MODEL, {
+      messages: [{ role: 'system', content: 'You turn travel agency itineraries into JSON. Reply with JSON only.' }, { role: 'user', content: prompt }],
+      response_format: { type: 'json_schema', json_schema: built.schema }, max_tokens: 4096, temperature: 0.1,
+    })) as { response?: unknown }
+    const out = typeof r.response === 'string' ? JSON.parse(r.response.replace(/^```(?:json)?\s*|\s*```$/g, '')) : r.response
+    return out && typeof out === 'object' ? { status: 200, json: { ...(out as object), model: `workers-ai:${WORKERS_MODEL}` } } : null
+  } catch { return null }
+}
+
 export async function handlePlan(body: unknown, env: PlanEnv): Promise<PlanResult> {
-  if (!env.GEMINI_API_KEY) return { status: 503, json: { error: 'not_configured' } }
   if (!body || typeof body !== 'object') return { status: 400, json: { error: 'bad_request' } }
   const built = buildPrompt(body as Record<string, unknown>)
   if ('error' in built) return { status: 400, json: { error: built.error } }
+  const itinerary = (body as Record<string, unknown>).mode === 'itinerary'
+  if (!env.GEMINI_API_KEY) {
+    // Gemini 키가 없어도 일정표 읽기는 Workers AI로 해 본다
+    const w = itinerary && env.AI ? await withWorkersAi(env.AI, built) : null
+    return w ?? { status: 503, json: { error: 'not_configured' } }
+  }
+  const r = await withGemini(built, body as Record<string, unknown>, env)
+  // 일정표 읽기: Gemini가 한도·붐빔·시간 초과로 막히면 Workers AI로
+  if (r.status !== 200 && itinerary && env.AI) return (await withWorkersAi(env.AI, built)) ?? r
+  return r
+}
+
+async function withGemini(built: Built, body: Record<string, unknown>, env: PlanEnv & { GEMINI_API_KEY?: string }): Promise<PlanResult> {
+  if (!env.GEMINI_API_KEY) return { status: 503, json: { error: 'not_configured' } }
 
   const base = env.GEMINI_API_BASE ?? 'https://generativelanguage.googleapis.com'
   const models = env.GEMINI_MODEL ? [env.GEMINI_MODEL, ...MODELS.filter((m) => m !== env.GEMINI_MODEL)] : MODELS
@@ -232,8 +273,8 @@ export async function handlePlan(body: unknown, env: PlanEnv): Promise<PlanResul
   const mode = (body as Record<string, unknown>).mode
   const quick = mode === 'more' || mode === 'names' || mode === 'texts'
   // 일정표 읽기는 글이 길어 조금 더 기다린다
-  const perTry = mode === 'names' ? 10_000 : quick ? 20_000 : mode === 'itinerary' ? 70_000 : 45_000
-  const budget = mode === 'names' ? 15_000 : mode === 'texts' ? 25_000 : quick ? 34_000 : mode === 'itinerary' ? 110_000 : 85_000
+  const perTry = mode === 'names' ? 10_000 : quick ? 20_000 : mode === 'itinerary' ? 50_000 : 45_000
+  const budget = mode === 'names' ? 15_000 : mode === 'texts' ? 25_000 : quick ? 34_000 : mode === 'itinerary' ? (env.AI ? 80_000 : 110_000) : 85_000
   const began = Date.now()
   for (const model of models) {
     const remaining = budget - (Date.now() - began)

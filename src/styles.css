@@ -636,3 +636,8 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
 .itin-card b { display: block; }
 .itin-card small { display: block; color: var(--mute); margin-top: 2px; }
 .itin-card svg { color: var(--sand, #b07a4a); flex: none; }
+.itin-choice { border: 1px solid var(--line, #e3ddd2); border-radius: 12px; padding: 10px 12px 6px; margin: 0; }
+.itin-choice legend { font-weight: 700; padding: 0 4px; }
+.itin-opt { display: flex; gap: 10px; align-items: flex-start; padding: 8px 2px; cursor: pointer; }
+.itin-opt input { margin-top: 3px; accent-color: var(--ink, #1f2a27); }
+.itin-opt small { display: block; color: var(--mute); margin-top: 2px; }
