@@ -630,3 +630,9 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
 .access-bar { margin: 8px 16px 0; padding: 12px 14px; border-radius: 14px; background: rgba(194, 65, 12, 0.08); border: 1px solid rgba(194, 65, 12, 0.28); display: flex; flex-direction: column; gap: 10px; }
 .access-bar p { margin: 0; font-size: 13.5px; line-height: 1.45; }
 .access-bar .btn { height: 40px; }
+
+/* 새 여행: 여행사 일정표로 만들기 */
+.itin-card { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 14px 16px; margin: 4px 0 14px; border: 1.5px dashed var(--line, #d8d2c6); border-radius: 14px; background: var(--card, #fff); color: inherit; font: inherit; cursor: pointer; }
+.itin-card b { display: block; }
+.itin-card small { display: block; color: var(--mute); margin-top: 2px; }
+.itin-card svg { color: var(--sand, #b07a4a); flex: none; }

@@ -36,6 +36,48 @@ const TRIP_SCHEMA = {
   properties: { days: { type: 'array', items: { type: 'object', properties: { items: { type: 'array', items: PLACE } }, required: ['items'] } } },
   required: ['days'],
 }
+/* 여행사 일정표 읽기 (mode: 'itinerary'): 받은 글을 날짜별 일정·숙소·항공편으로 */
+const IT_ITEM = {
+  type: 'object',
+  properties: {
+    name: { type: 'string', description: 'Short name of the place or activity, as written (e.g. 샤마렐 헬기투어, 카젤라 파크, 돌핀투어, 포트루이스 시내 관광)' },
+    category: { type: 'string', enum: [...CATEGORIES, 'move'] },
+    time: { type: 'string', description: '24-hour HH:MM start or pickup time if the document gives one (earliest of a range), else empty' },
+    duration: { type: 'integer', description: 'Minutes, from the document if given (e.g. pickup 07:00, ends 16:00 → 540), else a sensible estimate' },
+    note: { type: 'string', description: 'Practical details from the document in one or two short lines: pickup window, what is included, conditions, options to choose. Empty if none' },
+    lat: { type: 'number', description: 'Real latitude if this is a real known place, else 0' },
+    lng: { type: 'number', description: 'Real longitude if this is a real known place, else 0' },
+  },
+  required: ['name', 'category', 'time', 'duration', 'note', 'lat', 'lng'],
+}
+const ITINERARY_SCHEMA = {
+  type: 'object',
+  properties: {
+    title: { type: 'string', description: 'Short trip title, e.g. 모리셔스 허니문 8박' },
+    currency: { type: 'string', description: 'ISO 4217 currency code of the destination country, e.g. MUR' },
+    legs: {
+      type: 'array', description: 'Destinations in visiting order. Usually one per country or main city/area; do not include the home airport or a pure transit airport.',
+      items: { type: 'object', properties: { city: { type: 'string' }, country: { type: 'string' }, lat: { type: 'number' }, lng: { type: 'number' }, start: { type: 'string' }, end: { type: 'string' } }, required: ['city', 'country', 'lat', 'lng', 'start', 'end'] },
+    },
+    days: {
+      type: 'array', description: 'Every day of the trip from departure to return, in order',
+      items: { type: 'object', properties: { date: { type: 'string', description: 'YYYY-MM-DD' }, items: { type: 'array', items: IT_ITEM } }, required: ['date', 'items'] },
+    },
+    stays: {
+      type: 'array', description: 'Hotels/resorts with check-in and check-out dates (check-out is the morning they leave)',
+      items: { type: 'object', properties: {
+        name: { type: 'string' }, checkIn: { type: 'string' }, checkOut: { type: 'string' },
+        note: { type: 'string', description: 'Room type, board, perks, or the hotel options to choose from when the document has not fixed the hotel' },
+        lat: { type: 'number' }, lng: { type: 'number' },
+      }, required: ['name', 'checkIn', 'checkOut', 'note', 'lat', 'lng'] },
+    },
+    flights: {
+      type: 'array', description: 'Flight legs. Use IATA airport codes (ICN, DXB, MRU). Leave flightNo, times empty if not given',
+      items: { type: 'object', properties: { flightNo: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' }, depDate: { type: 'string' }, depTime: { type: 'string' }, arrDate: { type: 'string' }, arrTime: { type: 'string' } }, required: ['flightNo', 'from', 'to', 'depDate', 'depTime', 'arrDate', 'arrTime'] },
+    },
+  },
+  required: ['title', 'currency', 'legs', 'days', 'stays', 'flights'],
+}
 const MORE_SCHEMA = { type: 'object', properties: { items: { type: 'array', items: PLACE } }, required: ['items'] }
 const TEXTS_SCHEMA = { type: 'object', properties: { texts: { type: 'array', items: { type: 'string' } } }, required: ['texts'] }
 const NAMES_SCHEMA = { type: 'object', properties: { names: { type: 'array', items: { type: 'string' } } }, required: ['names'] }
@@ -72,6 +114,32 @@ function buildPrompt(b: Record<string, unknown>): Built | { error: string } {
         'Keep numbers, dates, times, prices, booking codes, flight numbers, URLs and emoji exactly as they are. Keep line breaks. If a text is already in that language, return it unchanged.',
         `Return "texts" with exactly ${texts.length} strings in the same order.`,
         ...texts.map((n, i) => `${i + 1}. ${JSON.stringify(n)}`),
+      ].join('\n'),
+    }
+  }
+  if (b.mode === 'itinerary') {
+    const text = str(b.text, 24000)
+    if (text.length < 40) return { error: 'bad_request' }
+    const year = num(b.year)
+    const language = lang === 'en' ? 'English' : 'Korean'
+    return {
+      schema: ITINERARY_SCHEMA,
+      prompt: [
+        'Below is a travel itinerary or quote that a travel agency made (it may be extracted from a PDF or a photo, with broken line breaks).',
+        'Turn it into a trip plan. Use only what the document says; do not add places, tours or hotels it does not mention.',
+        year ? `Dates without a year are in ${year} (a trip that crosses New Year continues into the next year).` : 'Use the year written in the document.',
+        '- days: every day from departure to return, with the date. Put each activity, tour, transfer and sight of that day as an item, in order.',
+        '  Free days ("전일 자유일정") need no item. Do not make items for meals, hotel names, "체크아웃/체크인", or general notes.',
+        '  Airport departures and arrivals with no flight number are items with category "move" (e.g. "인천국제공항 출발").',
+        '- If a tour lists a pickup window and end time, use the earliest pickup as time and the span as duration; put the window and conditions in note.',
+        '- stays: each hotel with the nights it is used. If the document leaves a hotel to be chosen (e.g. "서부 선택 호텔") and lists the options elsewhere, use a short name like "서부 리조트 (선택)" and list the options in note.',
+        '- flights: only legs between airports; give IATA codes. Leave times empty if the document has none.',
+        '- legs: the destination(s) the traveler stays in, with the dates spent there (from arrival day to departure day).',
+        `- Write names and notes in ${language}, keeping well-known names as the document writes them.`,
+        '- lat/lng: real coordinates for real places you know (hotels, parks, towns); 0 if unknown.',
+        'Return JSON only.',
+        '--- document ---',
+        text,
       ].join('\n'),
     }
   }
@@ -163,8 +231,9 @@ export async function handlePlan(body: unknown, env: PlanEnv): Promise<PlanResul
   // 추가 추천은 빨라야 하므로 생각 단계를 거의 생략하고, 일정 전체는 조금만 생각하게 한다
   const mode = (body as Record<string, unknown>).mode
   const quick = mode === 'more' || mode === 'names' || mode === 'texts'
-  const perTry = mode === 'names' ? 10_000 : quick ? 20_000 : 45_000
-  const budget = mode === 'names' ? 15_000 : mode === 'texts' ? 25_000 : quick ? 34_000 : 85_000
+  // 일정표 읽기는 글이 길어 조금 더 기다린다
+  const perTry = mode === 'names' ? 10_000 : quick ? 20_000 : mode === 'itinerary' ? 70_000 : 45_000
+  const budget = mode === 'names' ? 15_000 : mode === 'texts' ? 25_000 : quick ? 34_000 : mode === 'itinerary' ? 110_000 : 85_000
   const began = Date.now()
   for (const model of models) {
     const remaining = budget - (Date.now() - began)

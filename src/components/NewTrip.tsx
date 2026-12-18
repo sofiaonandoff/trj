@@ -1,6 +1,6 @@
 import { tr } from '../i18n'
 import { AnimatePresence, motion } from 'framer-motion'
-import { ArrowLeft, ArrowUp, Mail, Minus, Plus, Search, X } from 'lucide-react'
+import { ArrowLeft, ArrowUp, FileText, Mail, Minus, Plus, Search, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { EN } from '../i18n.en'
 import { CATEGORY, DESTINATIONS, type Destination } from '../data/destinations'
@@ -12,7 +12,8 @@ import { PACE, type Pace } from '../lib/planner'
 import { addDays, dateRange, fmtRange, haptic, md, today, weekday } from '../lib/util'
 import { buildTrip, planBuiltIn, useStore, type Person } from '../store'
 import type { Category } from '../types'
-import { go, toast } from './ui'
+import { Sheet, go, toast } from './ui'
+import { itineraryText, readItinerary, tripFromItinerary } from '../lib/itinerary'
 import { announceInvites, type Invitee } from '../lib/invite'
 
 const INTERESTS: Category[] = ['food', 'cafe', 'sight', 'culture', 'nature', 'relax', 'shop', 'night']
@@ -36,6 +37,32 @@ export default function NewTrip() {
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [pace, setPace] = useState<Pace>('normal')
+  // 여행사 일정표로 만들기
+  const [itinOpen, setItinOpen] = useState(false)
+  const [itinText, setItinText] = useState('')
+  const [itinFile, setItinFile] = useState<File>()
+  const [itinStage, setItinStage] = useState('')
+  const fromItinerary = async () => {
+    if (itinStage) return
+    try {
+      setItinStage(tr('일정표를 읽는 중'))
+      const text = await itineraryText(itinFile ?? itinText, setItinStage)
+      if (text.trim().length < 40) throw new Error(tr('글자를 거의 읽지 못했습니다. 더 선명한 사진이나 PDF로 넣어 보세요'))
+      setItinStage(tr('AI가 일정을 정리하는 중 (1분쯤 걸립니다)'))
+      const read = await readItinerary(text, Number(start.slice(0, 4)))
+      const r = await tripFromItinerary(read, people, setItinStage)
+      add(r.trip)
+      go(`/trip/${r.trip.id}`, true)
+      haptic(12)
+      toast([
+        tr('일정 {0}개, 숙소 {1}곳을 넣었습니다', r.places, r.stays) + (r.flights ? tr(', 항공편 {0}개', r.flights) : ''),
+        r.via === 'rules' ? tr('AI 대신 일정표 형식으로 읽었습니다 ({0})', r.aiError ?? '') : '',
+        r.unplaced.length ? tr('{0}곳은 위치를 못 찾아 숙소나 여행지 가운데에 두었습니다. 장소를 눌러 위치를 고를 수 있습니다', r.unplaced.length) : '',
+      ].filter(Boolean).join('. '))
+    } catch (e) {
+      toast((e as Error).message)
+    } finally { setItinStage('') }
+  }
   const [interests, setInterests] = useState<Category[]>(['food', 'sight'])
   const [recommend, setRecommend] = useState(true)
   const [drawing, setDrawing] = useState(false)
@@ -177,6 +204,13 @@ export default function NewTrip() {
                     </li>
                   ))}
                 </ol>
+              )}
+
+              {!stops.length && (
+                <button className="itin-card" onClick={() => setItinOpen(true)}>
+                  <FileText size={22} />
+                  <span className="grow"><b>{tr('여행사 일정표로 만들기')}</b><small>{tr('받은 견적서·일정표(PDF·사진·글)를 넣으면 날짜·숙소·일정을 채웁니다')}</small></span>
+                </button>
               )}
 
               <label className="field" style={{ position: 'relative' }}>
@@ -326,6 +360,20 @@ export default function NewTrip() {
           {recommend && <small>{tr('AI가 일정을 짜고 있습니다. 20초쯤 걸릴 수 있습니다')}</small>}
         </div>
       )}
+      <Sheet open={itinOpen} onClose={() => !itinStage && setItinOpen(false)} title={tr('여행사 일정표로 만들기')}
+        foot={<button className="btn btn-primary" disabled={Boolean(itinStage) || (!itinFile && itinText.trim().length < 40)} onClick={fromItinerary}>{itinStage || tr('일정 만들기')}</button>}>
+        <div className="stack">
+          <p className="hint" style={{ marginTop: 0 }}>{tr('여행사에서 받은 견적서·일정표를 넣으세요. 날짜별 일정, 숙소(체크인·체크아웃), 투어 시각을 찾아 여행을 만듭니다. 만든 뒤 고칠 수 있습니다.')}</p>
+          <label className="btn btn-ghost btn-block" style={{ position: 'relative' }}>
+            <FileText size={18} />{itinFile ? itinFile.name : tr('PDF·사진 고르기')}
+            <input type="file" accept="application/pdf,image/*" style={{ position: 'absolute', inset: 0, opacity: 0 }} onChange={(e) => { setItinFile(e.target.files?.[0]); setItinText('') }} />
+          </label>
+          <label className="field"><span>{tr('또는 일정표 글 붙여 넣기')}</span>
+            <textarea rows={6} value={itinText} onChange={(e) => { setItinText(e.target.value); setItinFile(undefined) }} placeholder={tr('1일차 10/24 인천 출발\n2일차 10/25 모리셔스 도착, 호텔: …')} />
+          </label>
+          <small className="hint">{tr('일정표 글은 정리를 위해 AI(Google Gemini)로 보냅니다. 파일은 기기 안에서 글자만 뽑습니다.')}</small>
+        </div>
+      </Sheet>
     </div>
   )
 }
