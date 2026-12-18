@@ -230,19 +230,48 @@ function outputText(data: Record<string, unknown>): string | undefined {
   return outputs.find((o) => o.type === 'text' && o.text)?.text ?? (typeof data.output_text === 'string' ? data.output_text : undefined)
 }
 
-/** 일정표 읽기의 두 번째 AI: Cloudflare Workers AI (JSON 모드를 받는 Llama 3.3 70B). 무료 일일 사용량 안에서 돈다 */
-const WORKERS_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast'
+/**
+ * 일정표 읽기의 두 번째 AI: Cloudflare Workers AI. 한국어를 잘 읽는 모델부터 (Llama는 한국어가 약했다)
+ * - Gemma 4 26B (Gemini 3 연구 기반, 문맥 256K)
+ * - Qwen3 30B (다국어)
+ * - Gemma 3 12B (이 앱의 번역에 쓰는 모델)
+ * JSON 모양을 지정해 받되, 모델이 그 옵션을 받지 않으면 글로 JSON만 달라고 다시 묻는다
+ */
+const WORKERS_MODELS = ['@cf/google/gemma-4-26b-a4b-it', '@cf/qwen/qwen3-30b-a3b-fp8', '@cf/google/gemma-3-12b-it']
+const WORKERS_BUDGET = 60_000
+
+/** Workers AI 응답에서 JSON을 꺼낸다 (response 글·객체, OpenAI 형식 choices, 생각 단계 <think> 떼기) */
+function workersJson(r: unknown): object | null {
+  const x = r as { response?: unknown; choices?: { message?: { content?: unknown } }[] }
+  const out = x?.response ?? x?.choices?.[0]?.message?.content
+  if (out && typeof out === 'object') return out as object
+  if (typeof out !== 'string') return null
+  const text = out.replace(/<think>[\s\S]*?<\/think>/g, '').replace(/^[\s\S]*?```(?:json)?\s*/, (m) => (m.includes('```') ? '' : m)).replace(/\s*```[\s\S]*$/, '')
+  const a = text.indexOf('{'), b = text.lastIndexOf('}')
+  if (a < 0 || b <= a) return null
+  try { return JSON.parse(text.slice(a, b + 1)) } catch { return null }
+}
+
 async function withWorkersAi(ai: NonNullable<PlanEnv['AI']>, built: Built): Promise<PlanResult | null> {
-  try {
-    // 이 모델은 문맥이 짧아 글을 줄인다 (일정표 본문은 앞쪽에 있다)
-    const prompt = built.prompt.length > 14000 ? built.prompt.slice(0, 14000) : built.prompt
-    const r = (await ai.run(WORKERS_MODEL, {
-      messages: [{ role: 'system', content: 'You turn travel agency itineraries into JSON. Reply with JSON only.' }, { role: 'user', content: prompt }],
-      response_format: { type: 'json_schema', json_schema: built.schema }, max_tokens: 4096, temperature: 0.1,
-    })) as { response?: unknown }
-    const out = typeof r.response === 'string' ? JSON.parse(r.response.replace(/^```(?:json)?\s*|\s*```$/g, '')) : r.response
-    return out && typeof out === 'object' ? { status: 200, json: { ...(out as object), model: `workers-ai:${WORKERS_MODEL}` } } : null
-  } catch { return null }
+  const began = Date.now()
+  const system = 'You turn travel agency itineraries (often in Korean) into JSON. Keep Korean names exactly as written. Reply with one JSON object only.'
+  for (const model of WORKERS_MODELS) {
+    for (const structured of [true, false]) {
+      const left = WORKERS_BUDGET - (Date.now() - began)
+      if (left < 5_000) return null
+      const input = {
+        messages: [{ role: 'system', content: system }, { role: 'user', content: structured ? built.prompt : `${built.prompt}\n\nReturn only a JSON object with exactly these fields: ${JSON.stringify(built.schema)}` }],
+        max_tokens: 8192, temperature: 0.1,
+        ...(structured ? { response_format: { type: 'json_schema', json_schema: built.schema } } : {}),
+      }
+      try {
+        const r = await Promise.race([ai.run(model, input), new Promise((_, no) => setTimeout(() => no(new Error('timeout')), Math.min(45_000, left)))])
+        const out = workersJson(r)
+        if (out && Array.isArray((out as { days?: unknown }).days)) return { status: 200, json: { ...out, model: `workers-ai:${model}` } }
+      } catch { /* 다음 방법으로 */ }
+    }
+  }
+  return null
 }
 
 export async function handlePlan(body: unknown, env: PlanEnv): Promise<PlanResult> {

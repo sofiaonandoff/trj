@@ -827,4 +827,5 @@ export const EN: Record<string, string> = {
   "일정표 글은 정리를 위해 AI(Google Gemini, 막히면 Cloudflare AI)로 보냅니다. 파일은 기기 안에서 글자만 뽑습니다.": "The itinerary text is sent to AI (Google Gemini, or Cloudflare AI if that's unavailable) to organize it. Files are read on your device.",
   "견적": "Quote",
   "{0} 중에서 고르세요": "Choose from {0}",
+  "Gemini가 막혀 Cloudflare AI({0})로 읽었습니다": "Gemini was unavailable, so Cloudflare AI ({0}) read it",
 }

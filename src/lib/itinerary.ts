@@ -220,13 +220,13 @@ export function applyChoices(plan: ItinPlan, picks: Record<number, number | unde
   return { ...out, choices: [] }
 }
 
-export interface ItinRead { plan: ItinPlan; via: 'ai' | 'rules'; aiError?: string }
+export interface ItinRead { plan: ItinPlan; via: 'ai' | 'rules'; aiError?: string; /** 읽은 AI (gemini-…, workers-ai:@cf/…) */ model?: string }
 export async function readItinerary(text: string, yearHint?: number): Promise<ItinRead> {
   const year = Number(text.match(/(20\d{2})\s*년/)?.[1]) || yearHint
   try {
     const raw = await call<Record<string, unknown>>({ mode: 'itinerary', text: text.slice(0, 24000), year })
     const plan = cleanPlan(raw)
-    if (plan.days.length) return { plan, via: 'ai' }
+    if (plan.days.length) return { plan, via: 'ai', model: typeof raw.model === 'string' ? raw.model : undefined }
     throw new AiError('bad_output')
   } catch (e) {
     const rules = readItineraryRules(text, year)
@@ -258,7 +258,7 @@ async function locate(name: string, near: LL, given?: LL): Promise<LL | undefine
   return undefined
 }
 
-export interface ItinResult { trip: Trip; places: number; stays: number; flights: number; unplaced: string[]; via: 'ai' | 'rules'; aiError?: string }
+export interface ItinResult { trip: Trip; places: number; stays: number; flights: number; unplaced: string[]; via: 'ai' | 'rules'; aiError?: string; model?: string }
 
 export async function tripFromItinerary(read: ItinRead, people: { name: string; email?: string }[], onStage?: (s: string) => void): Promise<ItinResult> {
   const { plan } = read
@@ -327,5 +327,5 @@ export async function tripFromItinerary(read: ItinRead, people: { name: string; 
     const fl: Flight = { id: uid(), flightNo: f.flightNo ?? '', from: f.from, to: f.to, depDate: f.depDate, depTime: f.depTime, arrDate: f.arrDate ?? f.depDate, arrTime: f.arrTime }
     putFlight(trip, fl); flights++
   }
-  return { trip, places, stays, flights, unplaced, via: read.via, aiError: read.aiError }
+  return { trip, places, stays, flights, unplaced, via: read.via, aiError: read.aiError, model: read.model }
 }

@@ -67,7 +67,7 @@ export default function NewTrip() {
       haptic(12)
       toast([
         tr('일정 {0}개, 숙소 {1}곳을 넣었습니다', r.places, r.stays) + (r.flights ? tr(', 항공편 {0}개', r.flights) : ''),
-        r.via === 'rules' ? tr('AI 대신 일정표 형식으로 읽었습니다 ({0})', r.aiError ?? '') : '',
+        r.via === 'rules' ? tr('AI 대신 일정표 형식으로 읽었습니다 ({0})', r.aiError ?? '') : r.model?.startsWith('workers-ai:') ? tr('Gemini가 막혀 Cloudflare AI({0})로 읽었습니다', r.model.split('/').pop() ?? '') : '',
         r.unplaced.length ? tr('{0}곳은 위치를 못 찾아 숙소나 여행지 가운데에 두었습니다. 장소를 눌러 위치를 고를 수 있습니다', r.unplaced.length) : '',
       ].filter(Boolean).join('. '))
     } catch (e) {
