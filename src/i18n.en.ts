@@ -639,6 +639,8 @@ export const EN: Record<string, string> = {
   "오늘의 여정이 아직 없습니다": "Nothing planned for today yet",
   "'{0}'가 어느 공항인지 확인하세요 (비행시간으로 골랐습니다)": "Check which airport '{0}' is (picked by flight time)",
   "홈 화면 위젯 만들기": "Make a home screen widget",
+  "오늘 일정과 D-day를 휴대폰 홈 화면에서 봅니다": "See today's plan and the countdown on your phone's home screen",
+  "오늘 일정과 D-day를 휴대폰 홈 화면에서 봅니다. 누르면 보기 링크도 함께 켜집니다": "See today's plan and the countdown on your phone's home screen. Tapping also turns on the view link",
   "홈 화면 위젯": "Home screen widget",
   "휴대폰 종류": "Phone type",
   "아이폰": "iPhone",

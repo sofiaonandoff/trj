@@ -143,6 +143,7 @@ function ShareSheet({ trip, open, onClose, onJournal, onManage }: { trip: Trip; 
       <div className="stack">
         <ViewLink trip={trip} />
         <CoEdit trip={trip} />
+        <WidgetRow trip={trip} />
         <div className="list">
           <button onClick={send}><Link2 size={20} /><span className="grow"><b>{tr('고칠 수 있는 사본 보내기')}</b><small>{tr('받은 사람은 따로 고치는 사본을 갖습니다 (로그인 없음)')}</small></span></button>
           <button onClick={() => { onClose(); onJournal() }}><BookOpen size={20} /><span className="grow"><b>{tr('이미지·블로그·유튜브용 내보내기')}</b><small>{tr('기록 탭에서 할 수 있습니다')}</small></span></button>
@@ -160,7 +161,6 @@ function ShareSheet({ trip, open, onClose, onJournal, onManage }: { trip: Trip; 
  */
 function ViewLink({ trip }: { trip: Trip }) {
   const [busy, setBusy] = useState(false)
-  const [widget, setWidget] = useState(false)
   const [, rerender] = useState(0)
   useEffect(() => onViewLinks(() => rerender((n) => n + 1)), [])
   const saved = savedViewLink(trip.id)
@@ -182,16 +182,6 @@ function ViewLink({ trip }: { trip: Trip }) {
     toast(tr('보기 링크를 만들었습니다'))
     await send(link)
   })
-  // 위젯은 짧은 보기 링크(앱 서버)로만 동작한다. Drive 보기 링크만 있으면 짧은 링크를 새로 만들어 본다
-  const openWidget = () => run(async () => {
-    if (!saved) {
-      try { await createViewLink(trip) } catch (e) {
-        if (e instanceof NoViewServer) { toast(tr('홈 화면 위젯을 쓰려면 앱 서버에 보기 저장소(Cloudflare KV, TRJ_VIEWS)를 연결해야 합니다')); return }
-        throw e
-      }
-    }
-    setWidget(true)
-  })
   const stop = () => run(async () => {
     if (saved) await removeViewLink(trip.id)
     if (drive && owner) await stopViewLink(trip.id)
@@ -211,9 +201,36 @@ function ViewLink({ trip }: { trip: Trip }) {
           {(saved || owner) && <button className="btn btn-quiet" disabled={busy} onClick={stop}>{tr('끄기')}</button>}
         </div>
       ) : <button className="btn btn-primary btn-block" disabled={busy} onClick={make}><Eye size={18} />{tr('보기 링크 만들기')}</button>}
-      {url && <button className="btn btn-quiet btn-block" style={{ marginTop: 8 }} disabled={busy} onClick={openWidget}><Smartphone size={16} />{tr('홈 화면 위젯 만들기')}</button>}
-      {saved && <WidgetSheet open={widget} onClose={() => setWidget(false)} viewId={saved.id} />}
     </section>
+  )
+}
+
+/**
+ * 홈 화면 위젯 만들기. 보기 링크가 없어도 항상 보인다.
+ * 위젯은 짧은 보기 링크(앱 서버)로만 동작하므로, 없으면 누를 때 만든다 (Drive 보기 링크만 있을 때도)
+ */
+function WidgetRow({ trip }: { trip: Trip }) {
+  const [busy, setBusy] = useState(false)
+  const [open, setOpen] = useState(false)
+  const [, rerender] = useState(0)
+  useEffect(() => onViewLinks(() => rerender((n) => n + 1)), [])
+  const saved = savedViewLink(trip.id)
+  const start = async () => {
+    setBusy(true)
+    try {
+      if (!saved) await createViewLink(trip)
+      setOpen(true)
+    } catch (e) {
+      toast(e instanceof NoViewServer ? tr('홈 화면 위젯을 쓰려면 앱 서버에 보기 저장소(Cloudflare KV, TRJ_VIEWS)를 연결해야 합니다') : (e as Error).message)
+    } finally { setBusy(false) }
+  }
+  return (
+    <>
+      <div className="list"><button className="wrap" disabled={busy} onClick={start}><Smartphone size={20} /><span className="grow"><b>{tr('홈 화면 위젯 만들기')}</b><small>{saved
+        ? tr('오늘 일정과 D-day를 휴대폰 홈 화면에서 봅니다')
+        : tr('오늘 일정과 D-day를 휴대폰 홈 화면에서 봅니다. 누르면 보기 링크도 함께 켜집니다')}</small></span></button></div>
+      {saved && <WidgetSheet open={open} onClose={() => setOpen(false)} viewId={saved.id} />}
+    </>
   )
 }
 
