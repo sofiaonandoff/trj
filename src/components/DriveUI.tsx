@@ -3,8 +3,7 @@ import { Cloud, CloudOff, FileUp, Link2, RefreshCw, Users, X } from 'lucide-reac
 import { useEffect, useRef, useState } from 'react'
 import {
   connectDrive, driveConfigured, inviteByEmail, joinLink, listBackups, listEditors, openSharedQuiet, openSharedTrip, reconnectDrive, requestJoin, removeEditor,
-  restoreBackup, sharingConfigured, startSharing, syncNow, tokenValid, useDriveStatus, whoAmI, type Backup, type Editor,
-} from '../lib/drive'
+  restoreBackup, sharingConfigured, startSharing, syncNow, tokenValid, useDriveStatus, whoAmI, type Backup, type Editor, preloadGoogle, SignInClosed } from '../lib/drive'
 import { parseTripFile } from '../lib/share'
 import { externalUrl, inAppName, openOutsideLabel } from '../lib/inApp'
 import { useStore } from '../store'
@@ -168,10 +167,13 @@ export function CoEdit({ trip }: { trip: Trip }) {
 export function JoinPage({ fileId, title }: { fileId: string; title?: string }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [closed, setClosed] = useState(false)
+  const app = inAppName()
+  // 버튼을 누른 순간 로그인 창이 바로 떠야 한다. 그때 스크립트를 받기 시작하면 아이폰이 창을 막을 수 있다
+  useEffect(() => { if (!app) preloadGoogle() }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const [account, setAccount] = useState<string | null>(null)
   // 링크로 참여 요청을 보낸 상태: 주인 앱이 공유하면 'shared'
   const [join, setJoin] = useState<{ status: 'pending' | 'shared' | 'denied'; email?: string }>()
-  const app = inAppName()
   const known = useStore((s) => s.trips.find((t) => t.drive?.fileId === fileId || t.drive?.joinedFrom === fileId))
   useEffect(() => {
     if (known) {
@@ -201,11 +203,11 @@ export function JoinPage({ fileId, title }: { fileId: string; title?: string }) 
   }, [join?.status]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const open = async (switchAccount = false) => {
-    setBusy(true); setError(''); setAccount(null)
+    setBusy(true); setError(''); setClosed(false); setAccount(null)
     try {
       const id = await openSharedTrip(fileId, switchAccount)
       if (id) { toast(tr('함께 편집하는 여행을 열었습니다')); go(`/trip/${id}`, true) } else setAccount((await whoAmI()) ?? '')
-    } catch (e) { setError((e as Error).message) } finally { setBusy(false) }
+    } catch (e) { setError((e as Error).message); setClosed(e instanceof SignInClosed) } finally { setBusy(false) }
   }
 
   return (
@@ -231,6 +233,13 @@ export function JoinPage({ fileId, title }: { fileId: string; title?: string }) 
           ? <button className={`btn ${app ? 'btn-ghost' : 'btn-primary'} btn-block`} disabled={busy} onClick={() => open(!tokenValid())}>{busy ? tr('여는 중') : tr('Google 계정으로 열기')}</button>
           : <p className="parsed miss">{tr('이 TRJ에는 Google 연결 설정이 없어 초대 링크를 열 수 없습니다.')}</p>}
         {error && <p className="parsed miss">{error}</p>}
+        {closed && (
+          <div className="panel" style={{ margin: 0 }}>
+            <h2>{tr('Google 창에 무엇이 나왔나요')}</h2>
+            <p className="hint" style={{ marginTop: 0 }}>{tr('계정 고르는 화면에서 닫았다면 위 버튼을 다시 누르세요.')}</p>
+            <p className="hint">{tr("'액세스 차단됨'이나 '403: access_denied'가 나왔다면 다시 눌러도 열리지 않습니다. 아직 이 계정이 trj에 로그인할 수 없는 상태이니, 초대한 사람에게 그 화면을 보내 주세요.")}</p>
+          </div>
+        )}
         {join?.status === 'pending' && (
           <div className="panel" style={{ margin: 0 }} role="status">
             <h2>{tr('참여 요청을 보냈습니다')}</h2>

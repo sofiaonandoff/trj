@@ -54,7 +54,7 @@ const pendingCount = () => store().trips.filter(isPending).length
 interface TokenResponse { access_token?: string; expires_in?: number; error?: string }
 interface TokenClient { requestAccessToken: (o?: { prompt?: string }) => void }
 type Gis = { accounts: { oauth2: {
-  initTokenClient: (c: { client_id: string; scope: string; callback: (r: TokenResponse) => void; error_callback?: () => void }) => TokenClient
+  initTokenClient: (c: { client_id: string; scope: string; callback: (r: TokenResponse) => void; error_callback?: (e?: { type?: string }) => void }) => TokenClient
   revoke: (token: string, done?: () => void) => void
 } } }
 const gis = () => (window as unknown as { google?: Gis }).google
@@ -90,6 +90,9 @@ function loadGis() {
 
 export const tokenValid = () => Boolean(token) && token!.expiresAt - Date.now() > 60_000
 
+/** 로그인 창이 결과 없이 닫힘: 사용자가 닫았거나, Google이 '액세스 차단됨'을 보여 준 경우 (앱이 테스트 중이면 등록된 사람만 로그인된다) */
+export class SignInClosed extends Error {}
+
 /** 팝업이 열리므로 사용자가 버튼을 눌렀을 때만 부른다 */
 async function requestToken(selectAccount = false): Promise<string> {
   if (!CLIENT_ID) throw new Error(tr('Google 클라이언트 ID가 설정되지 않았습니다 (.env.local의 VITE_GOOGLE_CLIENT_ID)'))
@@ -102,7 +105,11 @@ async function requestToken(selectAccount = false): Promise<string> {
         setToken({ value: r.access_token, expiresAt: Date.now() + (r.expires_in ?? 3600) * 1000 })
         resolve(r.access_token)
       },
-      error_callback: () => reject(new Error(tr('Google 연결을 취소했습니다'))),
+      error_callback: (e) => {
+        if (e?.type === 'popup_failed_to_open') return reject(new Error(tr('브라우저가 Google 로그인 창을 막았습니다. 버튼을 한 번 더 누르고, 팝업을 열지 물으면 허용하세요')))
+        // 창이 닫힌 신호가 로그인 결과보다 먼저 올 수 있어 잠깐 기다린다 (결과가 오면 그쪽이 먼저 끝낸다)
+        setTimeout(() => reject(new SignInClosed(tr('Google 로그인이 끝나기 전에 창이 닫혔습니다'))), 1500)
+      },
     })
     client.requestAccessToken({ prompt: selectAccount ? 'select_account' : '' })
   })
@@ -139,7 +146,7 @@ function watchJoins() {
 export function initDrive() {
   if (!CLIENT_ID || !getMeta().connected) return
   watchJoins()
-  if (!tokenValid()) { void processJoins(); return setStatus({ kind: 'reconnect', pending: pendingCount() }) }
+  if (!tokenValid()) { preloadGoogle(); void processJoins(); return setStatus({ kind: 'reconnect', pending: pendingCount() }) }
   setStatus({ kind: 'idle', lastSync: getMeta().lastSync })
   // 기억해 둔 토큰이 아직 쓸 만하면 열자마자 동행의 변경을 받는다
   void syncNow({ pull: true }).then(() => Promise.all([reattachQuiet(), processJoins()])).catch(() => undefined)
